@@ -1,0 +1,21 @@
+# vendor.itachi.fod.rc — Modular FOD Turbo Daemon (instant wake + CPU boost + haptic + TouchFeature)
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service vendor.itachi.fod /vendor/bin/hw/itachi-fod
+    class hal
+    user root
+    group system input
+    seclabel u:r:itachi_hal:s0
+    oneshot
+
+on post-fs-data
+    write /dev/itachi_pocket 0
+    chown system system /dev/itachi_pocket
+    chmod 0644 /dev/itachi_pocket
+
+on property:persist.itachi.fod_turbo=0
+    stop vendor.itachi.fod
+
+on property:persist.itachi.fod_turbo=1
+    start vendor.itachi.fod

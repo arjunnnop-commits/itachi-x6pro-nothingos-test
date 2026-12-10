@@ -1,0 +1,26 @@
+# vendor.itachi.vibrator.rc — System-wide IVibrator/default HAL for aw86927
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service vendor.itachi.vibrator /vendor/bin/hw/itachi-vibrator
+    class hal
+    user root
+    group system
+    seclabel u:r:itachi_hal:s0
+    oneshot
+
+on boot
+    chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate
+    chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate_mode
+    chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/duration
+    chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/gain
+    chmod 0664 /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate
+    chmod 0664 /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate_mode
+    chmod 0664 /sys/bus/i2c/drivers/awinic_haptic/0-005a/duration
+    chmod 0664 /sys/bus/i2c/drivers/awinic_haptic/0-005a/gain
+
+on property:persist.itachi.vibrator=0
+    stop vendor.itachi.vibrator
+
+on property:persist.itachi.vibrator=1
+    start vendor.itachi.vibrator

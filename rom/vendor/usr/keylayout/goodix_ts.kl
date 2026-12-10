@@ -1,0 +1,7 @@
+# goodix_ts.kl — Xiaomi/Poco duchamp Goodix touchscreen keylayout for Nothing OS 5.0
+# Maps hardware scanCodes emitted by goodix_ts during screen-off / AOD:
+#   143 (0x08f): Hardware double-tap gesture (KEY_WAKEUP) -> WAKEUP
+#   338 (0x152): FOD touch down/up -> WAKEUP (SOFOD)
+#   354 (0x162): Single-tap gesture left unmapped (GOTO handled selectively)
+key 143   WAKEUP
+key 338   WAKEUP

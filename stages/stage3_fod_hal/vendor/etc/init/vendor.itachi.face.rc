@@ -1,0 +1,10 @@
+# vendor.itachi.face.rc — IFace compat shim for mifaced (override stock service)
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service vendor.miface /vendor/bin/hw/mifaced
+    class hal
+    user system
+    group system
+    setenv LD_PRELOAD /vendor/lib64/libitachi_face_shim.so
+    override

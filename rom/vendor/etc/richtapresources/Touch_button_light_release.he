@@ -1,0 +1,19 @@
+{
+    "Metadata": {
+        "Version": 1,
+        "Created": "2026-12-10",
+        "Description": "Touch_button_light_release"
+    },
+    "Pattern": [
+        {
+            "Event": {
+                "Type": "transient",
+                "RelativeTime": 0,
+                "Parameters": {
+                    "Intensity": 35,
+                    "Frequency": 80
+                }
+            }
+        }
+    ]
+}

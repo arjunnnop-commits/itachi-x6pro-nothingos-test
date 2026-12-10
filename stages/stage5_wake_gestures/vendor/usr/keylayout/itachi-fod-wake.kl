@@ -1,0 +1,7 @@
+# Keylayout for virtual uinput device created by itachi-fod ("itachi-fod-wake")
+#   142 -> SLEEP (Lockscreen DT2S)
+#   144 -> WAKEUP (bypasses PhoneWindowManager scanCode == 143 single-tap intercept)
+#   249 -> F13 (Nothing OS PhoneWindowManager scanCode 249 -> onSystemKeyPressed 1000/1001 FOD anim)
+key 142   SLEEP
+key 144   WAKEUP
+key 249   F13

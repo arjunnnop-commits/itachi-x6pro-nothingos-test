@@ -1,0 +1,19 @@
+{
+    "Metadata": {
+        "Version": 1,
+        "Created": "2026-12-10",
+        "Description": "texture_click"
+    },
+    "Pattern": [
+        {
+            "Event": {
+                "Type": "transient",
+                "RelativeTime": 0,
+                "Parameters": {
+                    "Intensity": 60,
+                    "Frequency": 70
+                }
+            }
+        }
+    ]
+}

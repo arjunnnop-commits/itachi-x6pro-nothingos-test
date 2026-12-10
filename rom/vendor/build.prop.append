@@ -1,0 +1,10 @@
+# itachi-x6pro-nothingos Stage 1 vendor/build.prop additions
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+ro.hardware.fp.fod.location=low
+ro.hardware.fp.fod.touch.ctl.version=2.0
+persist.vendor.sys.fp.fod.location.X_Y=504,2332
+persist.vendor.sys.fp.fod.size.width_height=210,210
+persist.vendor.sys.fp.fp_anti_mistouch=true
+ro.vendor.mtk_aod_support=1

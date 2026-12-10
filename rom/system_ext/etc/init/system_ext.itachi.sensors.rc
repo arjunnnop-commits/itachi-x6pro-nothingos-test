@@ -1,0 +1,9 @@
+# system_ext.itachi.sensors.rc — Raise-to-Wake & Pocket sensor watcher
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service system_ext.itachi.sensors /system_ext/bin/itachi-sensors
+    class late_start
+    user system
+    group system input uhid
+    seclabel u:r:itachi_hal:s0

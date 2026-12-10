@@ -1,0 +1,19 @@
+{
+    "Metadata": {
+        "Version": 1,
+        "Created": "2026-12-10",
+        "Description": "NT_OnOff_button"
+    },
+    "Pattern": [
+        {
+            "Event": {
+                "Type": "transient",
+                "RelativeTime": 0,
+                "Parameters": {
+                    "Intensity": 75,
+                    "Frequency": 70
+                }
+            }
+        }
+    ]
+}

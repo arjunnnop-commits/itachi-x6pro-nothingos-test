@@ -1,0 +1,19 @@
+{
+    "Metadata": {
+        "Version": 1,
+        "Created": "2026-12-10",
+        "Description": "click"
+    },
+    "Pattern": [
+        {
+            "Event": {
+                "Type": "transient",
+                "RelativeTime": 0,
+                "Parameters": {
+                    "Intensity": 70,
+                    "Frequency": 75
+                }
+            }
+        }
+    ]
+}

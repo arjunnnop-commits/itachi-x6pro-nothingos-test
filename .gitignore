@@ -1,0 +1,9 @@
+build/
+*.o
+*.tmp
+precompiled_sepolicy.test
+overlay/build/unsigned.apk
+overlay/build/aligned.apk
+overlay/build/res.zip
+overlay/build/*.keystore
+overlay/*.keystore

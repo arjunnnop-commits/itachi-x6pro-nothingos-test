@@ -1,0 +1,9 @@
+# vendor.itachi.aod.rc — Nothing OS 5.0 AOD + Backlight Controller Daemon
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service vendor.itachi.aod /vendor/bin/hw/itachi-aod
+    class hal
+    user root
+    group system
+    seclabel u:r:itachi_hal:s0

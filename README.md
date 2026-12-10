@@ -1,0 +1,35 @@
+# itachi-x6pro-nothingos
+
+Native HAL & hardware bring-up suite adapting the `itachi-x6pro` fixes for **Nothing OS 5.0 (Android 17, SDK 37)** GSI / Port on **POCO X6 Pro (`duchamp`)**.
+
+> **Note:** Camera (`NTCamera` / `MiuiCamera`) is excluded for now (held separately).
+
+## Key Fixes Adapted for Nothing OS 5.0
+
+1. **System Vibrator (`itachi-vibrator`, `vendor/bin/hw/itachi-vibrator`)**:
+   - Registers standard AOSP `android.hardware.vibrator.IVibrator/default` (AIDL V2/V3 compat, including `25..30` stubs) over `/sys/bus/i2c/drivers/awinic_haptic/0-005a`.
+   - Declares `IVibrator/default` in `vendor/etc/vintf/manifest/itachi_hal_manifest.xml` (`VibratorManagerService` `VintfHalVibratorManager` on Nothing OS requires `IVibrator/default` because Xiaomi vendor only provides `IVibrator/vibratorfeature`).
+2. **Optical FOD + LHBM (`libitachi_fp_shim.so` via `vendor.itachi.fp.rc`)**:
+   - Hooks `mfp-daemon` `ISession`, `ICancellationSignal`, and `ISessionCallback` (`framework.jar` SDK 37 tx codes: `onError=4`, `onAcquired=3`, `onEnrollmentProgress=5`, `onAuthenticationSucceeded=6`, `onAuthenticationFailed=7`).
+   - Sends `IXiaomiFingerprint::extCmd` (`(3,1)`, `(6,0)`, `(4, 1/3)`, `(1,1)`) AND `ITouchFeature::setModeValue(0, 10, 1)` on enroll/authenticate, and re-applies `lcd-backlight` after LHBM release.
+3. **Nothing Features (`ro.build.nothing.feature.diff.device.duchamp`) & Framework RRO**:
+   - Adds `ro.build.nothing.feature.diff.device.duchamp=0x10004800048008d001294000040802000L` enabling `NTF_MTK`, `NTF_DISPLAY_VRR`, `NTF_DISPLAY_IDLE_FPS`, `NTF_TAP_AOD`, `NTF_FP_ARCH`, `NTF_SUPPORT_LOCAL_HBM`, `NTF_VIBRATOR_THREE_INTENSITY`, `NTF_VIBRATE_DURING_CALL`, `NTF_GMS_ADAPTIVE_BRIGHTNESS`, `NTF_COVER_AOD_CLOCK`, `NTF_AOD_WAKE_UP_ALPHA_ANIMATION`, and `NTF_PALM_TOUCH_SLEEP` while keeping `NTF_PACMAN=0` and `NTF_ARCSOFT_FACE_RECOGNITION=0`.
+   - Ships static RRO `/system_ext/overlay/ItachiX6ProFrameworkOverlay.apk` (`config_dozeAlwaysOnDisplayAvailable`, `config_automatic_brightness_available`, `config_dozeComponent`).
+4. **3-sec AOD & Wake Backlight (`itachi-aod`)**:
+   - Polls `IPowerManager::isInteractive()` (verified tx `21` on Nothing OS Android 17 `framework.jar`), drives `/sys/class/mi_display/disp-DSI-0/doze_brightness` cleanly during DOZE, and re-applies `lcd-backlight` on wake.
+5. **Screen-Off FOD, DT2W, Raise-to-Wake & Pocket Gate (`itachi-fod`, `itachi-sensors`, `goodix_ts.kl`)**:
+   - Arms `ITouchFeature` (`mode 10`=FOD, `mode 11`=AOD, `mode 14`=DT2W), adds `/vendor/usr/keylayout/goodix_ts.kl` (`key 143 WAKEUP`, `key 338 WAKEUP`), boosts CPU frequencies on FOD wakeup (`338`), pulses `awinic_haptic`, and watches `xiaomi.sensor.pocket` + `xiaomi.sensor.pickup`.
+6. **Face Unlock Compat (`libitachi_face_shim.so` via `vendor.itachi.face.rc`)**:
+   - Bridges `mifaced` `IFace/default` V3 `ISession` (`authenticate`/`enroll`/`detectInteraction` -> `*WithContext`).
+7. **Enforcing SELinux (`stages/stage2_selinux/`)**:
+   - `itachi.cil` verified against Nothing OS 5.0 (`plat_sepolicy.cil` + `34.0` + `vendor_sepolicy.cil`) via on-device `/system/bin/secilc`.
+
+## Build & ROM Integration
+
+```bash
+# Build all ARM64 binaries, sign itachi.lic, run host unit tests
+./build.sh
+
+# Bake into extracted Nothing OS 5.0 ROM partitions
+./tools/termux_apply_rom.sh --rom-dir /path/to/rom_root
+```

@@ -1,0 +1,107 @@
+; itachi.cil — Enforcing-ready SELinux policy for itachi-x6pro (duchamp ColorOS 16)
+; Author: @yooitachiijod
+; License: Apache-2.0
+;
+; Derived from evidence/phone/selinux/ and static binary analysis.
+; NO typepermissive domains. Must be compiled into precompiled_sepolicy via:
+;   secilc -M true -G -m -N -c 30 <partition CILs> itachi.cil -o precompiled_sepolicy
+
+; ============================================================
+; TYPES & ATTRIBUTES
+; ============================================================
+(type itachi_hal)
+(type itachi_hal_exec)
+(type itachi_hal_service)
+(type itachi_prop)
+
+(typeattributeset domain (itachi_hal))
+(typeattributeset exec_type (itachi_hal_exec))
+(typeattributeset vendor_file_type (itachi_hal_exec))
+(typeattributeset file_type (itachi_hal_exec))
+(typeattributeset service_manager_type (itachi_hal_service))
+(typeattributeset property_type (itachi_prop))
+
+; ============================================================
+; DOMAIN TRANSITION: init -> itachi_hal
+; ============================================================
+(typetransition init itachi_hal_exec process itachi_hal)
+(allow init itachi_hal_exec (file (read open getattr map execute)))
+(allow init itachi_hal (process (transition noatsecure rlimitinh siginh)))
+
+; ============================================================
+; SELF & PROCESS PERMISSIONS
+; ============================================================
+(allow itachi_hal itachi_hal (process (fork setpgid sigchld sigkill sigstop signull signal)))
+(allow itachi_hal self (capability (dac_override)))
+(allow itachi_hal itachi_hal_exec (file (read open getattr map execute entrypoint)))
+(allow itachi_hal system_file (file (read open getattr map execute entrypoint)))
+(allow itachi_hal self (fd (use)))
+(allow itachi_hal self (fifo_file (read write)))
+(allow itachi_hal self (unix_dgram_socket (create connect write sendto)))
+
+; ============================================================
+; BINDER & SERVICEMANAGER
+; ============================================================
+(allow itachi_hal servicemanager (binder (call transfer)))
+(allow servicemanager itachi_hal (binder (call transfer)))
+(allow itachi_hal binder_device (chr_file (read write open ioctl map)))
+(allow itachi_hal itachi_hal_service (service_manager (add find)))
+(allow itachi_hal hal_vibrator_service (service_manager (add find)))
+
+; Binder clients: mfp-daemon & touchfeature
+(allow itachi_hal hal_fingerprint_default (binder (call transfer)))
+(allow hal_fingerprint_default itachi_hal (binder (call transfer)))
+(allow itachi_hal hal_touchfeature_xiaomi_default (binder (call transfer)))
+(allow hal_touchfeature_xiaomi_default itachi_hal (binder (call transfer)))
+(allow hal_fingerprint_default hal_touchfeature_xiaomi_default (binder (call transfer)))
+(allow hal_touchfeature_xiaomi_default hal_fingerprint_default (binder (call transfer)))
+(allow hal_fingerprint_default sysfs_leds (file (read write open getattr)))
+(allow hal_fingerprint_default sysfs (file (read write open getattr)))
+(allow hal_fingerprint_default sysfs_vibrator (dir (read open search)))
+(allow hal_fingerprint_default sysfs_vibrator (file (read write open getattr)))
+
+; Binder callers: system_server, platform_app (SystemUI), system_app (Settings)
+(allow system_server itachi_hal (binder (call transfer)))
+(allow system_server itachi_hal_service (service_manager (find)))
+(allow system_server hal_vibrator_service (service_manager (find)))
+(allow platform_app itachi_hal (binder (call transfer)))
+(allow platform_app itachi_hal_service (service_manager (find)))
+(allow system_app itachi_hal (binder (call transfer)))
+(allow system_app itachi_hal_service (service_manager (find)))
+
+; PowerManager isInteractive() check from itachi-fod
+(allow itachi_hal power_service (service_manager (find)))
+(allow itachi_hal system_server (binder (call transfer)))
+(allow itachi_hal system_server (unix_stream_socket (read write)))
+
+; ============================================================
+; INPUT / UINPUT / SENSORS (FOD, SOFOD, Wake Gestures)
+; ============================================================
+(allow itachi_hal input_device (dir (read open search)))
+(allow itachi_hal input_device (chr_file (read open ioctl getattr)))
+(allow itachi_hal uhid_device (chr_file (read write open ioctl)))
+(allow itachi_hal sensorservice_service (service_manager (find)))
+
+; ============================================================
+; DISPLAY / HAPTIC / CPU BOOST SYSFS & CONFIGS
+; ============================================================
+(allow itachi_hal vendor_displayfeature_device (chr_file (read write open ioctl)))
+(allow itachi_hal vendor_sysfs_displayfeature (dir (search)))
+(allow itachi_hal vendor_sysfs_displayfeature (file (read write open getattr)))
+(allow itachi_hal device (file (read write open getattr)))
+(allow itachi_hal sysfs (file (read write open getattr)))
+(allow itachi_hal sysfs_leds (file (read write open getattr)))
+(allow itachi_hal sysfs_vibrator (dir (read open search)))
+(allow itachi_hal sysfs_vibrator (file (read write open getattr)))
+(allow itachi_hal sysfs_devices_system_cpu (file (read write open getattr)))
+(allow itachi_hal vendor_configs_file (file (read open getattr)))
+(allow itachi_hal proc (file (read open getattr)))
+
+; ============================================================
+; PROPERTIES (ro.itachi.*, persist.itachi.*)
+; ============================================================
+(allow itachi_hal itachi_prop (file (read open getattr map)))
+(allow system_server itachi_prop (file (read open getattr map)))
+(allow platform_app itachi_prop (file (read open getattr map)))
+(allow priv_app itachi_prop (file (read open getattr map)))
+(allow system_app itachi_prop (file (read open getattr map)))

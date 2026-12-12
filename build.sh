@@ -138,7 +138,7 @@ done
 
 echo "=== Syncing stages -> rom/ ==="
 rm -rf "$ROOT/rom"
-for s in stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera; do
+for s in stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera stage7_ram_booster; do
     for part in system system_ext vendor odm; do
         if [ -d "$ROOT/stages/$s/$part" ]; then
             mkdir -p "$ROOT/rom/$part"

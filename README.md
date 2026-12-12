@@ -20,11 +20,15 @@ Native HAL, framework & camera bring-up suite adapting the `itachi-x6pro` fixes 
 6. **Face Unlock Compat (`libitachi_face_shim.so` via `vendor.itachi.face.rc`)**:
    - Bridges `mifaced` `IFace/default` V3 `ISession` (`authenticate`/`enroll`/`detectInteraction` -> `*WithContext`).
 7. **Enforcing SELinux (`stages/stage2_selinux/`)**:
-   - `itachi.cil` verified against Nothing OS 5.0 (`plat_sepolicy.cil` + `34.0` + `vendor_sepolicy.cil`) via on-device `/system/bin/secilc`.
+   - `itachi.cil` verified against Nothing OS 5.0 (`plat_sepolicy.cil` + `34.0` + `vendor_sepolicy.cil`) via on-device `/system/bin/secilc` (including `mmd_setup` `sysfs_loop` access for 8 GB ZRAM writeback).
 8. **MiuiCamera (`stages/stage6_camera/`, `tools/patch_miuicamera.py`)**:
    - Ships Nothing OS 5.0 `privapp-permissions-itachi-miuicamera.xml` including `android.permission.DUMP` and `android.permission.TURN_SCREEN_ON` (required by `AppIdPermissionPolicy` to prevent `system_server` bootloop when installing `com.android.camera` in `/system_ext/priv-app/MiuiCamera`).
    - Sets camera props (`ro.product.mod_device=duchamp`, `vendor.camera.aux.packagelist`, `persist.vendor.camera.privapp.list=com.android.camera`).
    - Patches `MiuiCamera.apk` (`6.4.000540.0`) gate-free, fixes `SoftwareCodecReprocessor` redirect & image closing, fixes Portrait DepthReader format, and fixes `Ln4/o;.run()` (`ParallelSaveRequest`) so 0-EXIF reprocessed JPEGs inherit `mOrientation` (`EXIF 0x112` + MediaStore `orientation`) with upright display angles.
+9. **RAM Booster 8 GB (`stages/stage7_ram_booster/`, `tools/patch_nothingsettings.py`, `tools/patch_services_sig.py`)**:
+   - Enables Android 17 `mmd` ZRAM + writeback (`mmd.zram.enabled=true`, `mmd.zram.size=100%`, `mmd.zram.writeback.enabled=true`, `persist.sys.zramwriteback_enable=true`, `persist.sys.zramwriteback_disk_init=1`, `persist.sys.zramwriteback_size=8589934592`).
+   - Syncs `mmd.status.zram.writeback.device_size` -> `persist.sys.zramwriteback_last_successful_size` via `system_ext/etc/init/system_ext.itachi.zram.rc` (for Nothing OS RAM Booster UI & About phone `+ 8 GB` display) and disables the conflicting early `swapon_all` in `vendor/etc/init/hw/init.mt6897.rc`.
+   - Patches `NothingSettings.apk` (`RamExpandForMemorySizePreferenceController.refreshUi`) free-space thresholds from `10/15/20 GiB` to `2/4/8 GiB` so `2 GB`, `4 GB`, and `8 GB` remain selectable on both DSU (~14 GB free) and full flash, preserving `META-INF/services/*` (`kotlinx.coroutines`), and applies scoped `PackageManagerServiceUtils.verifySignatures` + `system_ext_mac_permissions.xml` (`platform`) support.
 
 ## Build & ROM Integration
 
@@ -32,6 +36,7 @@ Native HAL, framework & camera bring-up suite adapting the `itachi-x6pro` fixes 
 # Build all ARM64 binaries, sync stages -> rom/, verify ELFs, run unit tests
 ./build.sh
 
-# Bake into extracted Nothing OS 5.0 ROM partitions (auto-patches/signs MiuiCamera.apk if present or passed via --cam-apk)
+# Bake all 7 stages into extracted Nothing OS 5.0 ROM partitions
+# (auto-patches/signs MiuiCamera.apk, NothingSettings.apk, services.jar & precompiled_sepolicy)
 ./tools/termux_apply_rom.sh --rom-dir /path/to/rom_root [--cam-apk /path/to/MiuiCamera.apk]
 ```

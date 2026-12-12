@@ -1,0 +1,9 @@
+# system_ext.itachi.zram.rc — Sync Android 17 mmd_setup writeback status to Nothing OS props
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+on property:mmd.status.zram.writeback.device_size=*
+    setprop persist.sys.zramwriteback_last_successful_size ${mmd.status.zram.writeback.device_size}
+
+on property:mmd.setup_complete=true && property:persist.sys.zramwriteback_customized_size=0
+    setprop persist.sys.zramwriteback_last_successful_size 0

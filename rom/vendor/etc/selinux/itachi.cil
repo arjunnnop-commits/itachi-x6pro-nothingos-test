@@ -105,3 +105,9 @@
 (allow platform_app itachi_prop (file (read open getattr map)))
 (allow priv_app itachi_prop (file (read open getattr map)))
 (allow system_app itachi_prop (file (read open getattr map)))
+
+; ============================================================
+; MMD_SETUP ZRAM WRITEBACK (LOOP SCHEDULER SYSFS)
+; ============================================================
+(allow mmd_setup sysfs_loop (dir (add_name remove_name write search)))
+(allow mmd_setup sysfs_loop (file (create open read write getattr)))

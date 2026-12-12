@@ -16,3 +16,15 @@ ro.vendor.mtk_aod_support=1
 ro.product.mod_device=duchamp
 vendor.camera.aux.packagelist=com.mediatek.camera,com.nothing.ois.cal,com.nothing.camera,com.tools.cit,com.android.camera
 persist.vendor.camera.privapp.list=com.android.camera
+
+# itachi-x6pro-nothingos Stage 7 RAM Booster (mmd ZRAM 100% + 8 GB writeback)
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+mmd.zram.enabled=true
+mmd.zram.size=100%
+mmd.zram.writeback.enabled=true
+persist.sys.zram_enabled=1
+persist.sys.zramwriteback_enable=true
+persist.sys.zramwriteback_disk_init=1
+persist.sys.zramwriteback_size=8589934592

@@ -16,8 +16,9 @@ ODM=""
 LIC_KEY=""
 SKIP_SEPOLICY=0
 CHECK_ONLY=0
-STAGE_SPEC="1,2,3,4,5,6"
+STAGE_SPEC="1,2,3,4,5,6,7"
 CAM_APK=""
+SETTINGS_APK=""
 APK_KS=""
 APK_KS_PASS="pass:itachi123"
 APK_KS_ALIAS="itachi"
@@ -31,8 +32,9 @@ Usage:
   ./tools/termux_apply_rom.sh --vendor <dir> --system <dir> --system-ext <dir> [--product <dir>] [--odm <dir>] [options]
 
 Modular Stage Selection:
-  --stage <list>                 Comma-separated stages: 1,2,3,4,5,6 or all (default: 1,2,3,4,5,6)
+  --stage <list>                 Comma-separated stages: 1..7 or all (default: 1,2,3,4,5,6,7)
   --cam-apk <MiuiCamera.apk>     Patch, 16KB-align, and sign HyperOS MiuiCamera.apk into system_ext/priv-app/MiuiCamera
+  --settings-apk <apk>           Optional NothingSettings.apk override (auto-detected under system_ext/priv-app/NothingSettings)
   --ks <keystore.jks>            Optional APK keystore (auto-generates ~/.itachi/itachi_cam.jks if omitted)
   --ks-pass <pass:...>           Keystore password (default: pass:itachi123)
   --ks-alias <alias>             Keystore alias (default: itachi)
@@ -55,6 +57,7 @@ while [[ $# -gt 0 ]]; do
         --lic-key) LIC_KEY="${2:-}"; shift 2 ;;
         --stage) STAGE_SPEC="${2:-}"; shift 2 ;;
         --cam-apk) CAM_APK="${2:-}"; shift 2 ;;
+        --settings-apk) SETTINGS_APK="${2:-}"; shift 2 ;;
         --ks) APK_KS="${2:-}"; shift 2 ;;
         --ks-pass) APK_KS_PASS="${2:-}"; shift 2 ;;
         --ks-alias) APK_KS_ALIAS="${2:-}"; shift 2 ;;
@@ -149,6 +152,7 @@ copy_tree_safe() {
 echo "=== [2/4] Baking Selected Nothing OS 5.0 Stages ==="
 STAGES=()
 HAS_CAM_STAGE=0
+HAS_RAM_STAGE=0
 IFS=',' read -ra RAW_STAGES <<< "$STAGE_SPEC"
 for tok in "${RAW_STAGES[@]}"; do
     case "$tok" in
@@ -158,11 +162,25 @@ for tok in "${RAW_STAGES[@]}"; do
         4) STAGES+=(stage4_sofod_aod) ;;
         5) STAGES+=(stage5_wake_gestures) ;;
         6) STAGES+=(stage6_camera); HAS_CAM_STAGE=1 ;;
-        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera); HAS_CAM_STAGE=1 ;;
+        7) STAGES+=(stage7_ram_booster); HAS_RAM_STAGE=1 ;;
+        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera stage7_ram_booster); HAS_CAM_STAGE=1; HAS_RAM_STAGE=1 ;;
         "") ;;
-        *) echo "ERROR: Unknown stage '$tok' (valid: 1..6, all)"; exit 1 ;;
+        *) echo "ERROR: Unknown stage '$tok' (valid: 1..7, all)"; exit 1 ;;
     esac
 done
+
+ensure_keystore() {
+    if [[ -z "$APK_KS" ]]; then
+        mkdir -p "$HOME/.itachi"
+        APK_KS="$HOME/.itachi/itachi_cam.jks"
+        if [[ ! -f "$APK_KS" ]]; then
+            keytool -genkeypair -v -keystore "$APK_KS" -storepass "${APK_KS_PASS#pass:}" \
+                -alias "$APK_KS_ALIAS" -keypass "${APK_KS_KEY_PASS#pass:}" \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Itachi, O=Itachi, C=IN" >/dev/null 2>&1
+        fi
+    fi
+}
 
 for s in "${STAGES[@]}"; do
     sdir="$ROOT/stages/$s"
@@ -233,16 +251,7 @@ if [[ "$HAS_CAM_STAGE" -eq 1 ]]; then
             fi
             python3 "$ROOT/tools/patch_miuicamera.py" "$CAM_APK" "$WORKDIR/MiuiCamera_unsigned.apk"
             python3 "$ROOT/tools/zipalign_py.py" "$WORKDIR/MiuiCamera_unsigned.apk" "$WORKDIR/MiuiCamera_aligned.apk" 16384
-            if [[ -z "$APK_KS" ]]; then
-                mkdir -p "$HOME/.itachi"
-                APK_KS="$HOME/.itachi/itachi_cam.jks"
-                if [[ ! -f "$APK_KS" ]]; then
-                    keytool -genkeypair -v -keystore "$APK_KS" -storepass "${APK_KS_PASS#pass:}" \
-                        -alias "$APK_KS_ALIAS" -keypass "${APK_KS_KEY_PASS#pass:}" \
-                        -keyalg RSA -keysize 2048 -validity 10000 \
-                        -dname "CN=Itachi, O=Itachi, C=IN" >/dev/null 2>&1
-                fi
-            fi
+            ensure_keystore
             apksigner sign --ks "$APK_KS" --ks-pass "$APK_KS_PASS" \
                 --ks-key-alias "$APK_KS_ALIAS" --key-pass "$APK_KS_KEY_PASS" \
                 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
@@ -261,6 +270,72 @@ if [[ "$HAS_CAM_STAGE" -eq 1 ]]; then
     fi
 fi
 
+SYS_ROOT="$SYSTEM"
+[[ -d "$SYSTEM/system/etc" || -d "$SYSTEM/system/framework" ]] && SYS_ROOT="$SYSTEM/system"
+
+if [[ "$HAS_RAM_STAGE" -eq 1 ]]; then
+    if [[ -f "$VENDOR/etc/init/hw/init.mt6897.rc" && -e "$SYS_ROOT/bin/mmd_setup" ]]; then
+        if grep -qE '^[[:space:]]+swapon_all[[:space:]]+/vendor/etc/fstab\.enableswap' "$VENDOR/etc/init/hw/init.mt6897.rc"; then
+            sed -i -E 's|^([[:space:]]+)(swapon_all[[:space:]]+/vendor/etc/fstab\.enableswap)|\1# itachi Stage 7: let Android 17 mmd_setup own zram0 + writeback\n\1#\2|' "$VENDOR/etc/init/hw/init.mt6897.rc"
+            echo "  -> Disabled legacy vendor swapon_all race in init.mt6897.rc"
+        fi
+    fi
+
+    if [[ -z "$SETTINGS_APK" && -f "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" ]]; then
+        SETTINGS_APK="$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk"
+    fi
+    if [[ -n "$SETTINGS_APK" && -f "$SETTINGS_APK" ]]; then
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "ERROR: python3 is required for Stage 7 RAM Booster patching."
+            exit 1
+        fi
+        if python3 "$ROOT/tools/patch_nothingsettings.py" --check "$SETTINGS_APK" 2>/dev/null; then
+            echo "  -> NothingSettings.apk RAM thresholds already patched; skipping"
+            if [[ "$SETTINGS_APK" != "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" ]]; then
+                mkdir -p "$SYSTEM_EXT/priv-app/NothingSettings"
+                rm -rf "$SYSTEM_EXT/priv-app/NothingSettings/oat"
+                cp -f "$SETTINGS_APK" "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk"
+            fi
+        else
+            if ! command -v apksigner >/dev/null 2>&1; then
+                echo "ERROR: apksigner is required to re-sign NothingSettings.apk."
+                exit 1
+            fi
+            echo "  -> Patching, 16KB-aligning & signing NothingSettings.apk (2/4/8 GB RAM Booster gates)"
+            python3 "$ROOT/tools/patch_nothingsettings.py" "$SETTINGS_APK" "$WORKDIR/NothingSettings_unsigned.apk"
+            python3 "$ROOT/tools/zipalign_py.py" "$WORKDIR/NothingSettings_unsigned.apk" "$WORKDIR/NothingSettings_aligned.apk" 16384
+            ensure_keystore
+            apksigner sign --ks "$APK_KS" --ks-pass "$APK_KS_PASS" \
+                --ks-key-alias "$APK_KS_ALIAS" --key-pass "$APK_KS_KEY_PASS" \
+                --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                --out "$WORKDIR/NothingSettings_signed.apk" "$WORKDIR/NothingSettings_aligned.apk"
+            apksigner verify "$WORKDIR/NothingSettings_signed.apk" >/dev/null
+            mkdir -p "$SYSTEM_EXT/priv-app/NothingSettings"
+            rm -rf "$SYSTEM_EXT/priv-app/NothingSettings/oat"
+            cp -f "$WORKDIR/NothingSettings_signed.apk" "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk"
+            SETTINGS_APK="$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk"
+        fi
+
+        if [[ -f "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" ]]; then
+            python3 "$ROOT/tools/patch_services_sig.py" patch-mac "$SETTINGS_APK" "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml"
+        fi
+
+        SERVICES_JAR="$SYS_ROOT/framework/services.jar"
+        if [[ -f "$SERVICES_JAR" ]]; then
+            if python3 "$ROOT/tools/patch_services_sig.py" check-patched "$SERVICES_JAR" 2>/dev/null; then
+                echo "  -> services.jar verifySignatures already patched; skipping"
+            else
+                echo "  -> Patching services.jar verifySignatures (scoped to com.android.settings)"
+                python3 "$ROOT/tools/patch_services_sig.py" patch "$SERVICES_JAR" "$WORKDIR/services_patched.jar"
+                cp -f "$WORKDIR/services_patched.jar" "$SERVICES_JAR"
+                rm -f "$SYS_ROOT/framework/oat/arm64/services.art"* \
+                      "$SYS_ROOT/framework/oat/arm64/services.odex"* \
+                      "$SYS_ROOT/framework/oat/arm64/services.vdex"*
+            fi
+        fi
+    fi
+fi
+
 echo "=== [3/4] Fixing Permissions ==="
 for b in \
     "$VENDOR/bin/hw/itachi-fod" \
@@ -275,16 +350,19 @@ for f in \
     "$VENDOR/etc/itachi.lic" \
     "$VENDOR/usr/keylayout/goodix_ts.kl" \
     "$VENDOR/usr/keylayout/itachi-fod-wake.kl" \
+    "$SYSTEM_EXT/etc/init/system_ext.itachi.sensors.rc" \
+    "$SYSTEM_EXT/etc/init/system_ext.itachi.zram.rc" \
     "$SYSTEM_EXT/etc/permissions/privapp-permissions-itachi-miuicamera.xml" \
+    "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" \
     "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk" \
+    "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" \
+    "$SYS_ROOT/framework/services.jar" \
     "$SYSTEM_EXT/overlay/ItachiX6ProFrameworkOverlay.apk"; do
     [[ -f "$f" ]] && chmod 0644 "$f"
 done
 
 echo "=== [4/4] Compiling Nothing OS SELinux precompiled_sepolicy ==="
 if [[ "$SKIP_SEPOLICY" -eq 0 && -f "$VENDOR/etc/selinux/precompiled_sepolicy" ]]; then
-    SYS_ROOT="$SYSTEM"
-    [[ -d "$SYSTEM/system/etc/selinux" ]] && SYS_ROOT="$SYSTEM/system"
     PLAT_VER="$(cat "$VENDOR/etc/selinux/plat_sepolicy_vers.txt" 2>/dev/null || echo 34.0)"
     if [[ -n "$SECILC_BIN" && -f "$SYS_ROOT/etc/selinux/plat_sepolicy.cil" ]]; then
         CIL_FILES=(
@@ -304,7 +382,7 @@ if [[ "$SKIP_SEPOLICY" -eq 0 && -f "$VENDOR/etc/selinux/precompiled_sepolicy" ]]
         done
         [[ -n "$ODM" && -f "$ODM/etc/selinux/odm_sepolicy.cil" ]] && CIL_FILES+=("$ODM/etc/selinux/odm_sepolicy.cil")
 
-        if "${SECILC_ENV_PREFIX[@]}" "$SECILC_BIN" -M true -G -m -N -c 30 "${CIL_FILES[@]}" -o "$WORKDIR/precompiled_sepolicy.new"; then
+        if "${SECILC_ENV_PREFIX[@]}" "$SECILC_BIN" -M true -G -m -N -c 30 -f /dev/null "${CIL_FILES[@]}" -o "$WORKDIR/precompiled_sepolicy.new"; then
             cp -f "$WORKDIR/precompiled_sepolicy.new" "$VENDOR/etc/selinux/precompiled_sepolicy"
             chmod 0644 "$VENDOR/etc/selinux/precompiled_sepolicy"
             echo "  -> precompiled_sepolicy updated OK ($PLAT_VER)"

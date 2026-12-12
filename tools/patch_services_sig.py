@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""
+patch_services_sig.py — Minimal, scoped signature-verification helper for Nothing OS 5.0
+when including a modified, re-signed NothingSettings.apk (sharedUserId="android.uid.system").
+
+Why needed on cold-boot ROM builds:
+  NothingSettings.apk uses android:sharedUserId="android.uid.system". Because we cannot
+  re-sign it with Nothing's private platform key after patching DEX, two things happen on boot:
+    1. PackageManagerServiceUtils.verifySignatures() rejects NothingSettings.apk against
+       android.uid.system unless com.android.settings is allowed.
+    2. SELinuxMMAC (system_ext_mac_permissions.xml) must map the signing cert specifically
+       for package="com.android.settings" to seinfo="platform" so it runs in
+       u:r:system_app:s0 instead of falling back to untrusted/default.
+
+Commands:
+  - patch <in_services.jar> <out_services.jar>
+  - patch-mac <signed_Settings.apk> <system_ext_mac_permissions.xml> [--pkg ...] [--seinfo ...]
+  - cert-hex <signed.apk>
+  - check-patched <services.jar>
+"""
+import argparse
+import hashlib
+import re
+import struct
+import sys
+import zipfile
+import zlib
+
+
+def fix_dex_checksum(dex: bytearray) -> None:
+    dex[12:32] = hashlib.sha1(dex[32:]).digest()
+    struct.pack_into("<I", dex, 8, zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+
+
+def read_uleb128(buf: bytes, off: int):
+    res = 0
+    shift = 0
+    while True:
+        b = buf[off]
+        off += 1
+        res |= (b & 0x7F) << shift
+        if (b & 0x80) == 0:
+            return res, off
+        shift += 7
+
+
+class DexIndex:
+    def __init__(self, d: bytes):
+        self.d = d
+        self.str_sz, self.str_off = struct.unpack_from("<II", d, 0x38)
+        self.type_sz, self.type_off = struct.unpack_from("<II", d, 0x40)
+        self.proto_sz, self.proto_off = struct.unpack_from("<II", d, 0x48)
+        self.mth_sz, self.mth_off = struct.unpack_from("<II", d, 0x58)
+        self.cls_sz, self.cls_off = struct.unpack_from("<II", d, 0x60)
+
+    def string(self, idx: int) -> str:
+        off = struct.unpack_from("<I", self.d, self.str_off + idx * 4)[0]
+        _, p = read_uleb128(self.d, off)
+        end = self.d.find(b"\x00", p)
+        return self.d[p:end].decode("utf-8", "replace")
+
+    def type(self, idx: int) -> str:
+        sidx = struct.unpack_from("<I", self.d, self.type_off + idx * 4)[0]
+        return self.string(sidx)
+
+    def _str_matches(self, idx: int, target_nul: bytes) -> bool:
+        off = struct.unpack_from("<I", self.d, self.str_off + idx * 4)[0]
+        _, p = read_uleb128(self.d, off)
+        return self.d[p : p + len(target_nul)] == target_nul
+
+    def str_idx(self, s: str) -> int:
+        target_nul = s.encode("utf-8") + b"\x00"
+        d = self.d
+        str_off = self.str_off
+        n = len(target_nul)
+        for i in range(self.str_sz):
+            off = struct.unpack_from("<I", d, str_off + i * 4)[0]
+            _, p = read_uleb128(d, off)
+            if d[p : p + n] == target_nul:
+                return i
+        raise KeyError(f"String not found: {s!r}")
+
+    def type_idx(self, t: str) -> int:
+        sidx = self.str_idx(t)
+        d = self.d
+        type_off = self.type_off
+        for i in range(self.type_sz):
+            if struct.unpack_from("<I", d, type_off + i * 4)[0] == sidx:
+                return i
+        raise KeyError(f"Type not found: {t}")
+
+    def method_idx(self, cls: str, name: str, shorty: str) -> int:
+        cidx = self.type_idx(cls)
+        nidx = self.str_idx(name)
+        sidx = self.str_idx(shorty)
+        d = self.d
+        mth_off = self.mth_off
+        proto_off = self.proto_off
+        for i in range(self.mth_sz):
+            ci, pi, ni = struct.unpack_from("<HHI", d, mth_off + i * 8)
+            if ni == nidx and ci == cidx:
+                if struct.unpack_from("<I", d, proto_off + pi * 12)[0] == sidx:
+                    return i
+        raise KeyError(f"Method not found: {cls}->{name} ({shorty})")
+
+    def find_method_code(self, cls: str, name: str):
+        target_cidx = self.type_idx(cls)
+        target_nidx = self.str_idx(name)
+        for i in range(self.cls_sz):
+            cidx, _, _, _, _, _, cdata, _ = struct.unpack_from("<IIIIIIII", self.d, self.cls_off + i * 32)
+            if cidx != target_cidx or not cdata:
+                continue
+            p = cdata
+            sf, p = read_uleb128(self.d, p)
+            inf, p = read_uleb128(self.d, p)
+            dm, p = read_uleb128(self.d, p)
+            vm, p = read_uleb128(self.d, p)
+            for _ in range(sf + inf):
+                _, p = read_uleb128(self.d, p)
+                _, p = read_uleb128(self.d, p)
+            for cnt in (dm, vm):
+                mid = 0
+                for _ in range(cnt):
+                    diff, p = read_uleb128(self.d, p)
+                    mid += diff
+                    _, p = read_uleb128(self.d, p)
+                    coff, p = read_uleb128(self.d, p)
+                    if not coff:
+                        continue
+                    _, _, nidx = struct.unpack_from("<HHI", self.d, self.mth_off + mid * 8)
+                    if nidx == target_nidx:
+                        regs, ins, outs, tries, _, sz = struct.unpack_from("<HHHHII", self.d, coff)
+                        return coff, regs, ins, outs, tries, sz
+        raise KeyError(f"Method code not found: {cls}->{name}")
+
+
+def _emit_const_string(out: list, reg: int, sidx: int) -> None:
+    if sidx <= 0xFFFF:
+        out.extend([0x001A | (reg << 8), sidx])
+    else:
+        out.extend([0x001B | (reg << 8), sidx & 0xFFFF, (sidx >> 16) & 0xFFFF])
+
+
+def _emit_scoped_throw_block(
+    max_words: int,
+    s_settings: int,
+    m_equals: int,
+    t_pme: int,
+    m_pme_init: int,
+    s_err: int,
+    err_code: int,
+    pme_reg: int,
+    code_reg: int,
+    msg_reg: int,
+) -> bytes:
+    """Emit:
+    if ("com.android.settings".equals(v0)) return false;
+    throw new PackageManagerException(err_code, err_str);
+    """
+    out = []
+    _emit_const_string(out, msg_reg, s_settings)
+    out.extend([0x206E, m_equals, (msg_reg & 0xF) | (0 << 4)])  # v0 is packageName
+    out.append(0x000A | (msg_reg << 8))
+    if_pc = len(out)
+    out.extend([0x0038 | (msg_reg << 8), 0])  # if-eqz -> throw_lbl
+    out.append(0x0012 | (1 << 8))  # const/4 v1, 0
+    out.append(0x000F | (1 << 8))  # return v1 (false)
+
+    throw_pc = len(out)
+    out[if_pc + 1] = (throw_pc - if_pc) & 0xFFFF
+
+    out.extend([0x0022 | (pme_reg << 8), t_pme])
+    _emit_const_string(out, msg_reg, s_err)
+    assert -8 <= err_code <= 7
+    out.append(0x0012 | (code_reg << 8) | ((err_code & 0xF) << 12))
+    out.extend([0x3070, m_pme_init, (pme_reg & 0xF) | ((code_reg & 0xF) << 4) | ((msg_reg & 0xF) << 8)])
+    out.append(0x0027 | (pme_reg << 8))
+
+    assert len(out) <= max_words, f"Scoped throw block overflow: {len(out)} > {max_words}"
+    while len(out) < max_words:
+        out.append(0x0000)
+    return struct.pack(f"<{len(out)}H", *out)
+
+
+def _locate_verify_signatures(jar_path: str):
+    TARGET_CLS = "Lcom/android/server/pm/PackageManagerServiceUtils;"
+    with zipfile.ZipFile(jar_path, "r") as zin:
+        for name in zin.namelist():
+            if name.startswith("classes") and name.endswith(".dex"):
+                blob = zin.read(name)
+                if b"PackageManagerServiceUtils;" in blob and b"has no signatures that match" in blob:
+                    return name, bytearray(blob)
+    raise RuntimeError("Could not locate PackageManagerServiceUtils.verifySignatures in services.jar")
+
+
+_DALVIK_W = [1] * 256
+for _op in (
+    0x02, 0x05, 0x08, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C, 0x1F, 0x20, 0x22, 0x23, 0x29,
+    0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A,
+    0x3B, 0x3C, 0x3D,
+):
+    _DALVIK_W[_op] = 2
+for _op in range(0x44, 0x6E):
+    _DALVIK_W[_op] = 2
+for _op in (
+    0x03, 0x06, 0x09, 0x14, 0x17, 0x1B, 0x24, 0x25, 0x26, 0x2A, 0x2B, 0x2C,
+    0x6E, 0x6F, 0x70, 0x71, 0x72, 0x74, 0x75, 0x76, 0x77, 0x78,
+):
+    _DALVIK_W[_op] = 3
+_DALVIK_W[0x18] = 5
+for _op in range(0xD0, 0xE3):
+    _DALVIK_W[_op] = 2
+
+
+def _walk_insns(words: tuple, sz: int):
+    pc = 0
+    while pc < sz:
+        w0 = words[pc]
+        if w0 in (0x0100, 0x0200, 0x0300):
+            break
+        op = w0 & 0xFF
+        yield pc, op
+        pc += _DALVIK_W[op]
+
+
+def is_patched(jar_path: str) -> bool:
+    _, dex_bytes = _locate_verify_signatures(jar_path)
+    dex = DexIndex(bytes(dex_bytes))
+    coff, _, _, _, _, sz = dex.find_method_code("Lcom/android/server/pm/PackageManagerServiceUtils;", "verifySignatures")
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    s_settings = dex.str_idx("com.android.settings")
+    hits = sum(
+        1 for pc, op in _walk_insns(words, sz)
+        if (op == 0x1A and words[pc + 1] == s_settings)
+        or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
+    )
+    return hits >= 2
+
+
+def patch_services_jar(in_jar: str, out_jar: str) -> None:
+    TARGET_CLS = "Lcom/android/server/pm/PackageManagerServiceUtils;"
+    dex_name, dex_bytes = _locate_verify_signatures(in_jar)
+    dex = DexIndex(bytes(dex_bytes))
+    coff, regs, ins, outs, tries, sz = dex.find_method_code(TARGET_CLS, "verifySignatures")
+    assert tries == 0 and regs >= 8, f"Unexpected verifySignatures layout: regs={regs} tries={tries}"
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+
+    s_settings = dex.str_idx("com.android.settings")
+    try:
+        m_equals = dex.method_idx("Ljava/lang/String;", "equals", "ZL")
+    except KeyError:
+        m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
+    t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
+    m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
+    t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
+    s_exist_err = dex.str_idx(" signatures do not match newer version; ignoring!")
+    s_shared_err = dex.str_idx(" has no signatures that match those in shared user ")
+
+    insns = list(_walk_insns(words, sz))
+    throw_pcs = [pc for pc, op in insns if op == 0x27]
+    assert len(throw_pcs) == 3, f"Expected 3 throw instructions in verifySignatures, found {len(throw_pcs)}: {throw_pcs}"
+    t1_end = throw_pcs[0] + 1
+    t3_end = throw_pcs[2] + 1
+
+    def find_sb_block_start(throw_pc: int) -> int:
+        # Collect instruction PCs strictly before throw_pc within window
+        prev_pcs = [pc for pc, _ in insns if throw_pc - 48 <= pc < throw_pc]
+        for j in reversed(prev_pcs):
+            if (words[j] & 0xFF) == 0x22 and words[j + 1] == t_sb:
+                idx = prev_pcs.index(j)
+                if idx > 0 and (words[prev_pcs[idx - 1]] & 0xFF) == 0x22 and words[prev_pcs[idx - 1] + 1] == t_pme:
+                    return prev_pcs[idx - 1]
+                return j
+        raise RuntimeError(f"Could not locate StringBuilder block before throw @ 0x{throw_pc:x}")
+
+    b1_start = find_sb_block_start(throw_pcs[0])
+    b3_start = find_sb_block_start(throw_pcs[2])
+
+    assert (words[0] & 0xFF) == 0x6E and words[3] == 0x000C, "Expected pkgSetting.getPackageName() -> v0 at entry"
+
+    b1_blob = _emit_scoped_throw_block(
+        t1_end - b1_start,
+        s_settings, m_equals, t_pme, m_pme_init, s_exist_err, -7,
+        pme_reg=3, code_reg=5, msg_reg=4,
+    )
+    b3_blob = _emit_scoped_throw_block(
+        t3_end - b3_start,
+        s_settings, m_equals, t_pme, m_pme_init, s_shared_err, -8,
+        pme_reg=5, code_reg=4, msg_reg=3,
+    )
+
+    dex_bytes[coff + 16 + b1_start * 2 : coff + 16 + t1_end * 2] = b1_blob
+    dex_bytes[coff + 16 + b3_start * 2 : coff + 16 + t3_end * 2] = b3_blob
+    fix_dex_checksum(dex_bytes)
+    print(
+        f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
+        f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings"
+    )
+
+    with zipfile.ZipFile(in_jar, "r") as zin, zipfile.ZipFile(out_jar, "w") as zout:
+        for info in zin.infolist():
+            payload = bytes(dex_bytes) if info.filename == dex_name else zin.read(info.filename)
+            zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+            zi.compress_type = info.compress_type
+            zi.external_attr = info.external_attr
+            zout.writestr(zi, payload)
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python ASN.1 DER / APK v2+v3 / PKCS#7 X.509 certificate extractor
+# ---------------------------------------------------------------------------
+def _der_read_tlv(buf: bytes, off: int):
+    tag = buf[off]
+    lb = buf[off + 1]
+    if lb < 0x80:
+        ln = lb
+        hdr = 2
+    else:
+        n = lb & 0x7F
+        ln = int.from_bytes(buf[off + 2 : off + 2 + n], "big")
+        hdr = 2 + n
+    start = off
+    val_off = off + hdr
+    end = val_off + ln
+    return tag, val_off, end, buf[start:end]
+
+
+def _extract_certs_from_pkcs7(der: bytes) -> list:
+    certs = []
+
+    def walk(buf: bytes, off: int, end: int, depth: int = 0):
+        pos = off
+        while pos < end:
+            tag, voff, vend, full = _der_read_tlv(buf, pos)
+            if tag == 0x30 and depth >= 2:
+                try:
+                    t0, v0, e0, _ = _der_read_tlv(buf, voff)
+                    if t0 == 0x30 and e0 < vend:
+                        t1, _, e1, _ = _der_read_tlv(buf, e0)
+                        if t1 == 0x30 and e1 < vend:
+                            t2, _, e2, _ = _der_read_tlv(buf, e1)
+                            if t2 == 0x03 and e2 == vend:
+                                certs.append(full.hex().lower())
+                                pos = vend
+                                continue
+                except Exception:
+                    pass
+            if (tag & 0x20) or tag == 0xA0:
+                walk(buf, voff, vend, depth + 1)
+            pos = vend
+
+    walk(der, 0, len(der), 0)
+    return certs
+
+
+def _extract_certs_from_v2v3_block(apk_path: str) -> list:
+    with open(apk_path, "rb") as f:
+        data = f.read()
+    eocd = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
+    if eocd < 0:
+        return []
+    cd_off = struct.unpack_from("<I", data, eocd + 16)[0]
+    magic = b"APK Sig Block 42"
+    if cd_off < 32 or data[cd_off - 16 : cd_off] != magic:
+        return []
+    block_sz = struct.unpack_from("<Q", data, cd_off - 24)[0]
+    block_start = cd_off - 8 - block_sz
+    if block_start < 0 or struct.unpack_from("<Q", data, block_start)[0] != block_sz:
+        return []
+    pos = block_start + 8
+    limit = cd_off - 24
+    certs = []
+    while pos + 12 <= limit:
+        pair_len = struct.unpack_from("<Q", data, pos)[0]
+        pair_id = struct.unpack_from("<I", data, pos + 8)[0]
+        val = data[pos + 12 : pos + 8 + pair_len]
+        pos += 8 + pair_len
+        if pair_id in (0x7109871A, 0xF05368C0, 0x1B93AD61):
+            p = 0
+            if len(val) < 8:
+                continue
+            _signers_len = struct.unpack_from("<I", val, p)[0]; p += 4
+            while p + 4 <= len(val):
+                s_len = struct.unpack_from("<I", val, p)[0]; p += 4
+                signer = val[p : p + s_len]; p += s_len
+                if len(signer) < 4:
+                    continue
+                sd_len = struct.unpack_from("<I", signer, 0)[0]
+                sd = signer[4 : 4 + sd_len]
+                sp = 0
+                dig_len = struct.unpack_from("<I", sd, sp)[0]; sp += 4 + dig_len
+                if sp + 4 > len(sd):
+                    continue
+                certs_len = struct.unpack_from("<I", sd, sp)[0]; sp += 4
+                certs_end = sp + certs_len
+                while sp + 4 <= certs_end:
+                    c_len = struct.unpack_from("<I", sd, sp)[0]; sp += 4
+                    certs.append(sd[sp : sp + c_len].hex().lower())
+                    sp += c_len
+    return certs
+
+
+def extract_apk_cert_hex(apk_path: str) -> list:
+    certs = _extract_certs_from_v2v3_block(apk_path)
+    if not certs:
+        with zipfile.ZipFile(apk_path, "r") as zf:
+            for name in zf.namelist():
+                if name.startswith("META-INF/") and name.upper().endswith((".RSA", ".EC", ".DSA")):
+                    certs.extend(_extract_certs_from_pkcs7(zf.read(name)))
+    seen = []
+    for c in certs:
+        if c not in seen:
+            seen.append(c)
+    if not seen:
+        raise RuntimeError(f"No signing certificates found in {apk_path}")
+    return seen
+
+
+def ensure_mac_permissions(apk_path: str, mac_xml_path: str, pkg: str = "com.android.settings", seinfo: str = "platform") -> None:
+    certs = extract_apk_cert_hex(apk_path)
+    cert_hex = certs[0]
+    with open(mac_xml_path, "r", encoding="utf-8", errors="replace") as f:
+        xml = f.read()
+    entry = f'<signer signature="{cert_hex}"><package name="{pkg}"><seinfo value="{seinfo}"/></package></signer>'
+    if cert_hex in xml and f'name="{pkg}"' in xml:
+        print(f"mac_permissions already contains scoped rule for {pkg} ({cert_hex[:16]}...)")
+        return
+    xml = re.sub(
+        rf'<signer signature="[0-9a-fA-F]+"><package name="{re.escape(pkg)}"><seinfo value="{re.escape(seinfo)}"/></package></signer>',
+        "",
+        xml,
+    )
+    if "</policy>" not in xml:
+        raise RuntimeError(f"Invalid mac_permissions XML (missing </policy>): {mac_xml_path}")
+    xml = xml.replace("</policy>", entry + "</policy>", 1)
+    with open(mac_xml_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(xml)
+    print(f"Added scoped {seinfo} seinfo rule for {pkg} to {mac_xml_path} (cert={cert_hex[:16]}...)")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Scoped services.jar + mac_permissions helper for NothingSettings.apk")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_patch = sub.add_parser("patch", help="Patch services.jar verifySignatures for com.android.settings")
+    p_patch.add_argument("in_jar")
+    p_patch.add_argument("out_jar")
+
+    p_chk = sub.add_parser("check-patched", help="Exit 0 if services.jar verifySignatures is already patched")
+    p_chk.add_argument("jar")
+
+    p_mac = sub.add_parser("patch-mac", help="Add scoped package signer rule to mac_permissions.xml")
+    p_mac.add_argument("apk")
+    p_mac.add_argument("mac_xml")
+    p_mac.add_argument("--pkg", default="com.android.settings")
+    p_mac.add_argument("--seinfo", default="platform")
+
+    p_cert = sub.add_parser("cert-hex", help="Print APK X.509 signing certificate DER hex")
+    p_cert.add_argument("apk")
+
+    args = ap.parse_args()
+    if args.cmd == "patch":
+        patch_services_jar(args.in_jar, args.out_jar)
+    elif args.cmd == "check-patched":
+        return 0 if is_patched(args.jar) else 1
+    elif args.cmd == "patch-mac":
+        ensure_mac_permissions(args.apk, args.mac_xml, args.pkg, args.seinfo)
+    elif args.cmd == "cert-hex":
+        for h in extract_apk_cert_hex(args.apk):
+            print(h[:64] + "..." if len(h) > 64 else h)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

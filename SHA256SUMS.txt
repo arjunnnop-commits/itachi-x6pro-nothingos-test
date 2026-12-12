@@ -2,6 +2,7 @@
 36272f195540583b604e7ebf65094efdb9d1e881037f5b22bde4290ee9b879bb  ./system/build.prop.append
 8692cc064c9c5f8968e74630f52c6d36252a0307f7c8d56fa35f794c90b565e2  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc
+91fa3b543182ad116167134b838506aad9c3c6b9f0db4508f38af06b43aba9cb  ./system_ext/etc/init/system_ext.itachi.zram.rc
 759fef4ce45af6ec1ef51283b9a7bdbebd5f61f10f696e85611ac7a46960b9da  ./system_ext/etc/permissions/privapp-permissions-itachi-miuicamera.xml
 af84bef70f4181391926fb2d58e0c13c64190cf9b9cf57ab01386d66c7e09474  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
 3035664762505c8cc6391b225033f53281dadf4e9046e4475dc9099612ce60cf  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk
@@ -9,7 +10,7 @@ af84bef70f4181391926fb2d58e0c13c64190cf9b9cf57ab01386d66c7e09474  ./system_ext/e
 c82fbfd20966cbcdbd32ca2e5c6741819cfb8304dc12f8d0dd38c19b13348583  ./vendor/bin/hw/itachi-aod
 7bfbb5df0d2cfcc268e8b9cbdf9a3be4c884aee40e2ae333bf04b8bad917e98d  ./vendor/bin/hw/itachi-fod
 011f07e6d886a3a0160ee7f04d76bbb57818790e71398f6d6e65b1633473d044  ./vendor/bin/hw/itachi-vibrator
-231599f291c5f925db34f3ec6159f3f2b233cb256781874340fcabc32c295cad  ./vendor/build.prop.append
+ca04694441cdf2e5d9dc36048fcd83c9969bc234832bc1b572e379dcf08a4f18  ./vendor/build.prop.append
 aa4ee5a72fd70dd136e4dd50659acd63e62a6b3fcd8264a096408d143c2a9097  ./vendor/etc/init/vendor.itachi.aod.rc
 fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/init/vendor.itachi.face.rc
 a30c49d7e40f34dd39a8f47fa84ad95fa504fc9a3f5ace8c79260dfab776d4f7  ./vendor/etc/init/vendor.itachi.fod.rc
@@ -34,7 +35,7 @@ fbf6056b35236f998d16978a6994ccb2463767fb5a1d3560e944de7bbf6ce6aa  ./vendor/etc/r
 1c22da7e47365cea9066d90f86c190c1149b7bffb96a36371ce1ae55e34f3dd9  ./vendor/etc/richtapresources/texture_tick.he
 d7e7dd9e15032da671ae99e0bdce80817ae1de6404b28eccf8c5413df84cc539  ./vendor/etc/richtapresources/thud.he
 fb8c5a57b6499410911fd154bd0512acecd371a0f4b4c6ee2302176a18adac23  ./vendor/etc/richtapresources/tick.he
-60a15c58a65bd736aaf187db3d73e427678363ba0ef3878573a38f3e53f363d8  ./vendor/etc/selinux/itachi.cil
+38f1fde77954ae58e9379feb63585c7885b6a9b362d7ad2f39f9d51a6c25d73a  ./vendor/etc/selinux/itachi.cil
 2fc35bf50082cc107b1555cc5247de6bbbcc474d14eecae00bf53e907982c032  ./vendor/etc/selinux/itachi_file_contexts
 2f35ee74fbe23955cddbbee1af6a3ceefc3875aed770e37c4fcee375a30d1c68  ./vendor/etc/selinux/itachi_property_contexts
 635327368692ce600407ed3956d8c5fb2c84eecd48b549f307b6db3fe30288ce  ./vendor/etc/selinux/itachi_service_contexts

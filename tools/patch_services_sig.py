@@ -144,7 +144,9 @@ def _emit_const_string(out: list, reg: int, sidx: int) -> None:
 def _emit_scoped_throw_block(
     max_words: int,
     s_settings: int,
+    s_ui: int,
     m_equals: int,
+    m_ends: int,
     t_pme: int,
     m_pme_init: int,
     s_err: int,
@@ -152,29 +154,45 @@ def _emit_scoped_throw_block(
     pme_reg: int,
     code_reg: int,
     msg_reg: int,
+    goto_throw_pc: int | None = None,
+    block_base_pc: int = 0,
 ) -> bytes:
     """Emit:
-    if ("com.android.settings".equals(v0)) return false;
+    if ("com.android.settings".equals(v0) || v0.endsWith("ui")) return false;
     throw new PackageManagerException(err_code, err_str);
     """
     out = []
+    # 1. "com.android.settings".equals(v0) -> return_false
     _emit_const_string(out, msg_reg, s_settings)
-    out.extend([0x206E, m_equals, (msg_reg & 0xF) | (0 << 4)])  # v0 is packageName
+    out.extend([0x206E, m_equals, (msg_reg & 0xF) | (0 << 4)])
     out.append(0x000A | (msg_reg << 8))
-    if_pc = len(out)
-    out.extend([0x0038 | (msg_reg << 8), 0])  # if-eqz -> throw_lbl
+    if_settings_pc = len(out)
+    out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
+
+    # 2. v0.endsWith("ui") -> return_false (for com.android.systemui)
+    _emit_const_string(out, msg_reg, s_ui)
+    out.extend([0x206E, m_ends, (msg_reg & 0xF) | (0 << 4)])
+    out.append(0x000A | (msg_reg << 8))
+    if_ui_pc = len(out)
+    out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
+
+    # 3. Throw PackageManagerException
+    if goto_throw_pc is not None and (len(out) + 11 > max_words):
+        rel = goto_throw_pc - (block_base_pc + len(out))
+        out.extend([0x0029, rel & 0xFFFF])
+    else:
+        out.extend([0x0022 | (pme_reg << 8), t_pme])
+        _emit_const_string(out, msg_reg, s_err)
+        assert -8 <= err_code <= 7
+        out.append(0x0012 | (code_reg << 8) | ((err_code & 0xF) << 12))
+        out.extend([0x3070, m_pme_init, (pme_reg & 0xF) | ((code_reg & 0xF) << 4) | ((msg_reg & 0xF) << 8)])
+        out.append(0x0027 | (pme_reg << 8))
+
+    ret_pc = len(out)
+    out[if_settings_pc + 1] = (ret_pc - if_settings_pc) & 0xFFFF
+    out[if_ui_pc + 1] = (ret_pc - if_ui_pc) & 0xFFFF
     out.append(0x0012 | (1 << 8))  # const/4 v1, 0
     out.append(0x000F | (1 << 8))  # return v1 (false)
-
-    throw_pc = len(out)
-    out[if_pc + 1] = (throw_pc - if_pc) & 0xFFFF
-
-    out.extend([0x0022 | (pme_reg << 8), t_pme])
-    _emit_const_string(out, msg_reg, s_err)
-    assert -8 <= err_code <= 7
-    out.append(0x0012 | (code_reg << 8) | ((err_code & 0xF) << 12))
-    out.extend([0x3070, m_pme_init, (pme_reg & 0xF) | ((code_reg & 0xF) << 4) | ((msg_reg & 0xF) << 8)])
-    out.append(0x0027 | (pme_reg << 8))
 
     assert len(out) <= max_words, f"Scoped throw block overflow: {len(out)} > {max_words}"
     while len(out) < max_words:
@@ -246,10 +264,12 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
     words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
 
     s_settings = dex.str_idx("com.android.settings")
+    s_ui = dex.str_idx("ui")
     try:
         m_equals = dex.method_idx("Ljava/lang/String;", "equals", "ZL")
     except KeyError:
         m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
+    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
     t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
     m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
     t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
@@ -280,13 +300,15 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
 
     b1_blob = _emit_scoped_throw_block(
         t1_end - b1_start,
-        s_settings, m_equals, t_pme, m_pme_init, s_exist_err, -7,
+        s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_exist_err, -7,
         pme_reg=3, code_reg=5, msg_reg=4,
+        goto_throw_pc=throw_pcs[1], block_base_pc=b1_start,
     )
     b3_blob = _emit_scoped_throw_block(
         t3_end - b3_start,
-        s_settings, m_equals, t_pme, m_pme_init, s_shared_err, -8,
+        s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_shared_err, -8,
         pme_reg=5, code_reg=4, msg_reg=3,
+        goto_throw_pc=throw_pcs[1], block_base_pc=b3_start,
     )
 
     dex_bytes[coff + 16 + b1_start * 2 : coff + 16 + t1_end * 2] = b1_blob

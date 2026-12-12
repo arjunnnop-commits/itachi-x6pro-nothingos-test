@@ -151,6 +151,7 @@ copy_tree_safe() {
 
 echo "=== [2/4] Baking Selected Nothing OS 5.0 Stages ==="
 STAGES=()
+HAS_AOD_STAGE=0
 HAS_CAM_STAGE=0
 HAS_RAM_STAGE=0
 IFS=',' read -ra RAW_STAGES <<< "$STAGE_SPEC"
@@ -159,11 +160,11 @@ for tok in "${RAW_STAGES[@]}"; do
         1) STAGES+=(stage1_props_rro) ;;
         2) STAGES+=(stage2_selinux) ;;
         3) STAGES+=(stage3_fod_hal) ;;
-        4) STAGES+=(stage4_sofod_aod) ;;
-        5) STAGES+=(stage5_wake_gestures) ;;
+        4) STAGES+=(stage4_sofod_aod); HAS_AOD_STAGE=1 ;;
+        5) STAGES+=(stage5_wake_gestures); HAS_AOD_STAGE=1 ;;
         6) STAGES+=(stage6_camera); HAS_CAM_STAGE=1 ;;
         7) STAGES+=(stage7_ram_booster); HAS_RAM_STAGE=1 ;;
-        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera stage7_ram_booster); HAS_CAM_STAGE=1; HAS_RAM_STAGE=1 ;;
+        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera stage7_ram_booster); HAS_AOD_STAGE=1; HAS_CAM_STAGE=1; HAS_RAM_STAGE=1 ;;
         "") ;;
         *) echo "ERROR: Unknown stage '$tok' (valid: 1..7, all)"; exit 1 ;;
     esac
@@ -319,20 +320,48 @@ if [[ "$HAS_RAM_STAGE" -eq 1 ]]; then
         if [[ -f "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" ]]; then
             python3 "$ROOT/tools/patch_services_sig.py" patch-mac "$SETTINGS_APK" "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml"
         fi
+    fi
+fi
 
-        SERVICES_JAR="$SYS_ROOT/framework/services.jar"
-        if [[ -f "$SERVICES_JAR" ]]; then
-            if python3 "$ROOT/tools/patch_services_sig.py" check-patched "$SERVICES_JAR" 2>/dev/null; then
-                echo "  -> services.jar verifySignatures already patched; skipping"
-            else
-                echo "  -> Patching services.jar verifySignatures (scoped to com.android.settings)"
-                python3 "$ROOT/tools/patch_services_sig.py" patch "$SERVICES_JAR" "$WORKDIR/services_patched.jar"
-                cp -f "$WORKDIR/services_patched.jar" "$SERVICES_JAR"
-                rm -f "$SYS_ROOT/framework/oat/arm64/services.art"* \
-                      "$SYS_ROOT/framework/oat/arm64/services.odex"* \
-                      "$SYS_ROOT/framework/oat/arm64/services.vdex"*
-            fi
+# Stage 4/5: Patch NothingSystemUI.apk so AOD-off single-tap shows FOD icon without waking lockscreen
+SYSUI_APK="$SYSTEM_EXT/priv-app/NothingSystemUI/NothingSystemUI.apk"
+if [[ "$HAS_AOD_STAGE" -eq 1 && -f "$SYSUI_APK" ]]; then
+    if python3 "$ROOT/tools/patch_nothingsystemui.py" --check "$SYSUI_APK" 2>/dev/null; then
+        echo "  -> NothingSystemUI.apk already patched; skipping"
+    else
+        if ! command -v apksigner >/dev/null 2>&1; then
+            echo "ERROR: apksigner is required to re-sign NothingSystemUI.apk."
+            exit 1
         fi
+        echo "  -> Patching, 16KB-aligning & signing NothingSystemUI.apk (AOD-off single-tap FOD)"
+        python3 "$ROOT/tools/patch_nothingsystemui.py" "$SYSUI_APK" "$WORKDIR/NothingSystemUI_unsigned.apk"
+        python3 "$ROOT/tools/zipalign_py.py" "$WORKDIR/NothingSystemUI_unsigned.apk" "$WORKDIR/NothingSystemUI_aligned.apk" 16384
+        ensure_keystore
+        apksigner sign --ks "$APK_KS" --ks-pass "$APK_KS_PASS" \
+            --ks-key-alias "$APK_KS_ALIAS" --key-pass "$APK_KS_KEY_PASS" \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$WORKDIR/NothingSystemUI_signed.apk" "$WORKDIR/NothingSystemUI_aligned.apk"
+        apksigner verify "$WORKDIR/NothingSystemUI_signed.apk" >/dev/null
+        rm -rf "$SYSTEM_EXT/priv-app/NothingSystemUI/oat"
+        cp -f "$WORKDIR/NothingSystemUI_signed.apk" "$SYSUI_APK"
+        echo "  -> Installed signed NothingSystemUI.apk to $SYSUI_APK"
+    fi
+    if [[ -f "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" ]]; then
+        python3 "$ROOT/tools/patch_services_sig.py" patch-mac "$SYSUI_APK" "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" --pkg com.android.systemui --seinfo platform
+    fi
+fi
+
+SERVICES_JAR="$SYS_ROOT/framework/services.jar"
+if [[ -f "$SERVICES_JAR" ]] && { [[ -n "${SETTINGS_APK:-}" && -f "${SETTINGS_APK:-}" ]] || [[ -f "$SYSUI_APK" ]]; }; then
+    if python3 "$ROOT/tools/patch_services_sig.py" check-patched "$SERVICES_JAR" 2>/dev/null; then
+        echo "  -> services.jar verifySignatures already patched; skipping"
+    else
+        echo "  -> Patching services.jar verifySignatures (scoped to com.android.settings & com.android.systemui)"
+        python3 "$ROOT/tools/patch_services_sig.py" patch "$SERVICES_JAR" "$WORKDIR/services_patched.jar"
+        cp -f "$WORKDIR/services_patched.jar" "$SERVICES_JAR"
+        rm -f "$SYS_ROOT/framework/oat/arm64/services.art"* \
+              "$SYS_ROOT/framework/oat/arm64/services.odex"* \
+              "$SYS_ROOT/framework/oat/arm64/services.vdex"*
     fi
 fi
 

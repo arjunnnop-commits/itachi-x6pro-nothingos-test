@@ -8,3 +8,11 @@ persist.vendor.sys.fp.fod.location.X_Y=504,2332
 persist.vendor.sys.fp.fod.size.width_height=210,210
 persist.vendor.sys.fp.fp_anti_mistouch=true
 ro.vendor.mtk_aod_support=1
+
+# itachi-x6pro-nothingos Stage 6 Camera vendor/build.prop additions
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+ro.product.mod_device=duchamp
+vendor.camera.aux.packagelist=com.mediatek.camera,com.nothing.ois.cal,com.nothing.camera,com.tools.cit,com.android.camera
+persist.vendor.camera.privapp.list=com.android.camera

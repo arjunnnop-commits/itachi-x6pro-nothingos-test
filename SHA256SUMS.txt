@@ -2,13 +2,14 @@
 36272f195540583b604e7ebf65094efdb9d1e881037f5b22bde4290ee9b879bb  ./system/build.prop.append
 8692cc064c9c5f8968e74630f52c6d36252a0307f7c8d56fa35f794c90b565e2  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc
-6b82e74aa69eb68a875a7463cee7aad208ea70bba2e8fc76b5a41370d16a7bb0  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
+759fef4ce45af6ec1ef51283b9a7bdbebd5f61f10f696e85611ac7a46960b9da  ./system_ext/etc/permissions/privapp-permissions-itachi-miuicamera.xml
+af84bef70f4181391926fb2d58e0c13c64190cf9b9cf57ab01386d66c7e09474  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
 3035664762505c8cc6391b225033f53281dadf4e9046e4475dc9099612ce60cf  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk
 8c63491485ae31c3f05de8dcff3357048bd24ec360e7f3b206811627b4212612  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk.idsig
 c82fbfd20966cbcdbd32ca2e5c6741819cfb8304dc12f8d0dd38c19b13348583  ./vendor/bin/hw/itachi-aod
 7bfbb5df0d2cfcc268e8b9cbdf9a3be4c884aee40e2ae333bf04b8bad917e98d  ./vendor/bin/hw/itachi-fod
 011f07e6d886a3a0160ee7f04d76bbb57818790e71398f6d6e65b1633473d044  ./vendor/bin/hw/itachi-vibrator
-419eb6618715f6c86731f0b4b8a285a71f6a82324dd8c7243d63ab1615e669e9  ./vendor/build.prop.append
+231599f291c5f925db34f3ec6159f3f2b233cb256781874340fcabc32c295cad  ./vendor/build.prop.append
 aa4ee5a72fd70dd136e4dd50659acd63e62a6b3fcd8264a096408d143c2a9097  ./vendor/etc/init/vendor.itachi.aod.rc
 fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/init/vendor.itachi.face.rc
 a30c49d7e40f34dd39a8f47fa84ad95fa504fc9a3f5ace8c79260dfab776d4f7  ./vendor/etc/init/vendor.itachi.fod.rc

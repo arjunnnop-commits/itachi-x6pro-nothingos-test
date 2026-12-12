@@ -1,0 +1,2 @@
+/system_ext/priv-app/MiuiCamera(/.*)?                                           u:object_r:system_file:s0
+/system_ext/etc/permissions/privapp-permissions-itachi-miuicamera\.xml             u:object_r:system_file:s0

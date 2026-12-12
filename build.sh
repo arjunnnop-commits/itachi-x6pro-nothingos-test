@@ -138,11 +138,23 @@ done
 
 echo "=== Syncing stages -> rom/ ==="
 rm -rf "$ROOT/rom"
-for s in stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures; do
+for s in stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera; do
     for part in system system_ext vendor odm; do
         if [ -d "$ROOT/stages/$s/$part" ]; then
             mkdir -p "$ROOT/rom/$part"
-            cp -a "$ROOT/stages/$s/$part/." "$ROOT/rom/$part/"
+            if [ -f "$ROOT/stages/$s/$part/build.prop.append" ] && [ -f "$ROOT/rom/$part/build.prop.append" ]; then
+                mv "$ROOT/rom/$part/build.prop.append" "$ROOT/rom/$part/build.prop.append.prev"
+                cp -a "$ROOT/stages/$s/$part/." "$ROOT/rom/$part/"
+                { cat "$ROOT/rom/$part/build.prop.append.prev"; echo ""; cat "$ROOT/stages/$s/$part/build.prop.append"; } > "$ROOT/rom/$part/build.prop.append"
+                rm -f "$ROOT/rom/$part/build.prop.append.prev"
+            elif [ -f "$ROOT/stages/$s/$part/etc/selinux/itachi_system_ext_file_contexts" ] && [ -f "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts" ]; then
+                mv "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts" "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts.prev"
+                cp -a "$ROOT/stages/$s/$part/." "$ROOT/rom/$part/"
+                { cat "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts.prev"; cat "$ROOT/stages/$s/$part/etc/selinux/itachi_system_ext_file_contexts"; } > "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts"
+                rm -f "$ROOT/rom/$part/etc/selinux/itachi_system_ext_file_contexts.prev"
+            else
+                cp -a "$ROOT/stages/$s/$part/." "$ROOT/rom/$part/"
+            fi
         fi
     done
 done

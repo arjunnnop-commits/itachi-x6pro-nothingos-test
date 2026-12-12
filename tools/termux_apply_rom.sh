@@ -16,7 +16,12 @@ ODM=""
 LIC_KEY=""
 SKIP_SEPOLICY=0
 CHECK_ONLY=0
-STAGE_SPEC="1,2,3,4,5"
+STAGE_SPEC="1,2,3,4,5,6"
+CAM_APK=""
+APK_KS=""
+APK_KS_PASS="pass:itachi123"
+APK_KS_ALIAS="itachi"
+APK_KS_KEY_PASS="pass:itachi123"
 
 usage() {
     cat <<'EOF'
@@ -26,7 +31,12 @@ Usage:
   ./tools/termux_apply_rom.sh --vendor <dir> --system <dir> --system-ext <dir> [--product <dir>] [--odm <dir>] [options]
 
 Modular Stage Selection:
-  --stage <list>                 Comma-separated stages: 1,2,3,4,5 or all (default: 1,2,3,4,5)
+  --stage <list>                 Comma-separated stages: 1,2,3,4,5,6 or all (default: 1,2,3,4,5,6)
+  --cam-apk <MiuiCamera.apk>     Patch, 16KB-align, and sign HyperOS MiuiCamera.apk into system_ext/priv-app/MiuiCamera
+  --ks <keystore.jks>            Optional APK keystore (auto-generates ~/.itachi/itachi_cam.jks if omitted)
+  --ks-pass <pass:...>           Keystore password (default: pass:itachi123)
+  --ks-alias <alias>             Keystore alias (default: itachi)
+  --ks-key-pass <pass:...>       Key password (default: pass:itachi123)
   --lic-key <itachi_signing_key.bin>  Optional 64-byte Ed25519 key for itachi.lic v2
   --skip-sepolicy                Skip recompiling vendor/etc/selinux/precompiled_sepolicy
   --check                        Verify tools & partition paths without modifying files
@@ -44,6 +54,11 @@ while [[ $# -gt 0 ]]; do
         --odm) ODM="${2:-}"; shift 2 ;;
         --lic-key) LIC_KEY="${2:-}"; shift 2 ;;
         --stage) STAGE_SPEC="${2:-}"; shift 2 ;;
+        --cam-apk) CAM_APK="${2:-}"; shift 2 ;;
+        --ks) APK_KS="${2:-}"; shift 2 ;;
+        --ks-pass) APK_KS_PASS="${2:-}"; shift 2 ;;
+        --ks-alias) APK_KS_ALIAS="${2:-}"; shift 2 ;;
+        --ks-key-pass) APK_KS_KEY_PASS="${2:-}"; shift 2 ;;
         --skip-sepolicy) SKIP_SEPOLICY=1; shift 1 ;;
         --check) CHECK_ONLY=1; shift 1 ;;
         -h|--help) usage; exit 0 ;;
@@ -133,6 +148,7 @@ copy_tree_safe() {
 
 echo "=== [2/4] Baking Selected Nothing OS 5.0 Stages ==="
 STAGES=()
+HAS_CAM_STAGE=0
 IFS=',' read -ra RAW_STAGES <<< "$STAGE_SPEC"
 for tok in "${RAW_STAGES[@]}"; do
     case "$tok" in
@@ -141,9 +157,10 @@ for tok in "${RAW_STAGES[@]}"; do
         3) STAGES+=(stage3_fod_hal) ;;
         4) STAGES+=(stage4_sofod_aod) ;;
         5) STAGES+=(stage5_wake_gestures) ;;
-        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures) ;;
+        6) STAGES+=(stage6_camera); HAS_CAM_STAGE=1 ;;
+        all) STAGES+=(stage1_props_rro stage2_selinux stage3_fod_hal stage4_sofod_aod stage5_wake_gestures stage6_camera); HAS_CAM_STAGE=1 ;;
         "") ;;
-        *) echo "ERROR: Unknown stage '$tok' (valid: 1..5, all)"; exit 1 ;;
+        *) echo "ERROR: Unknown stage '$tok' (valid: 1..6, all)"; exit 1 ;;
     esac
 done
 
@@ -185,6 +202,65 @@ for s in "${STAGES[@]}"; do
     fi
 done
 
+if [[ "$HAS_CAM_STAGE" -eq 1 ]]; then
+    if [[ -z "$CAM_APK" ]]; then
+        for cand in "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk" "$SYSTEM_EXT/priv-app/NTCamera/MiuiCamera.apk"; do
+            if [[ -f "$cand" ]]; then
+                CAM_APK="$cand"
+                break
+            fi
+        done
+    fi
+    if [[ -n "$CAM_APK" && -f "$CAM_APK" ]]; then
+        NEED_CAM_PATCH=1
+        if command -v python3 >/dev/null 2>&1; then
+            if python3 -c "import sys,zipfile; d=zipfile.ZipFile(sys.argv[1]).read('classes2.dex'); sys.exit(0 if bytes.fromhex('390c040001dc281d') in d[0x603228+0x120*2:0x603228+0x140*2] else 1)" "$CAM_APK" 2>/dev/null; then
+                NEED_CAM_PATCH=0
+            fi
+        fi
+        if [[ "$NEED_CAM_PATCH" -eq 0 ]]; then
+            echo "  -> MiuiCamera.apk already patched; skipping re-patch"
+            if [[ "$CAM_APK" != "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk" ]]; then
+                mkdir -p "$SYSTEM_EXT/priv-app/MiuiCamera"
+                rm -rf "$SYSTEM_EXT/priv-app/MiuiCamera/oat" "$SYSTEM_EXT/priv-app/NTCamera"
+                cp -f "$CAM_APK" "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk"
+            fi
+        else
+            echo "  -> Patching, 16KB-aligning & signing MiuiCamera.apk"
+            if ! command -v python3 >/dev/null 2>&1 || ! command -v apksigner >/dev/null 2>&1; then
+                echo "ERROR: python3 and apksigner are required to patch/sign MiuiCamera.apk."
+                exit 1
+            fi
+            python3 "$ROOT/tools/patch_miuicamera.py" "$CAM_APK" "$WORKDIR/MiuiCamera_unsigned.apk"
+            python3 "$ROOT/tools/zipalign_py.py" "$WORKDIR/MiuiCamera_unsigned.apk" "$WORKDIR/MiuiCamera_aligned.apk" 16384
+            if [[ -z "$APK_KS" ]]; then
+                mkdir -p "$HOME/.itachi"
+                APK_KS="$HOME/.itachi/itachi_cam.jks"
+                if [[ ! -f "$APK_KS" ]]; then
+                    keytool -genkeypair -v -keystore "$APK_KS" -storepass "${APK_KS_PASS#pass:}" \
+                        -alias "$APK_KS_ALIAS" -keypass "${APK_KS_KEY_PASS#pass:}" \
+                        -keyalg RSA -keysize 2048 -validity 10000 \
+                        -dname "CN=Itachi, O=Itachi, C=IN" >/dev/null 2>&1
+                fi
+            fi
+            apksigner sign --ks "$APK_KS" --ks-pass "$APK_KS_PASS" \
+                --ks-key-alias "$APK_KS_ALIAS" --key-pass "$APK_KS_KEY_PASS" \
+                --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                --out "$WORKDIR/MiuiCamera_signed.apk" "$WORKDIR/MiuiCamera_aligned.apk"
+            apksigner verify "$WORKDIR/MiuiCamera_signed.apk" >/dev/null
+            mkdir -p "$SYSTEM_EXT/priv-app/MiuiCamera"
+            rm -rf "$SYSTEM_EXT/priv-app/MiuiCamera/oat" "$SYSTEM_EXT/priv-app/NTCamera"
+            cp -f "$WORKDIR/MiuiCamera_signed.apk" "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk"
+            echo "  -> Installed signed MiuiCamera.apk to $SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk"
+        fi
+    elif [[ -f "$SYSTEM_EXT/priv-app/NTCamera/MiuiCamera.apk" ]]; then
+        echo "  -> Moving $SYSTEM_EXT/priv-app/NTCamera -> MiuiCamera"
+        mkdir -p "$SYSTEM_EXT/priv-app/MiuiCamera"
+        mv -f "$SYSTEM_EXT/priv-app/NTCamera/MiuiCamera.apk" "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk"
+        rm -rf "$SYSTEM_EXT/priv-app/NTCamera" "$SYSTEM_EXT/priv-app/MiuiCamera/oat"
+    fi
+fi
+
 echo "=== [3/4] Fixing Permissions ==="
 for b in \
     "$VENDOR/bin/hw/itachi-fod" \
@@ -199,6 +275,8 @@ for f in \
     "$VENDOR/etc/itachi.lic" \
     "$VENDOR/usr/keylayout/goodix_ts.kl" \
     "$VENDOR/usr/keylayout/itachi-fod-wake.kl" \
+    "$SYSTEM_EXT/etc/permissions/privapp-permissions-itachi-miuicamera.xml" \
+    "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk" \
     "$SYSTEM_EXT/overlay/ItachiX6ProFrameworkOverlay.apk"; do
     [[ -f "$f" ]] && chmod 0644 "$f"
 done

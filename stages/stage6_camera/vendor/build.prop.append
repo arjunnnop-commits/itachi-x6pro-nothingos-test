@@ -1,0 +1,7 @@
+# itachi-x6pro-nothingos Stage 6 Camera vendor/build.prop additions
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+ro.product.mod_device=duchamp
+vendor.camera.aux.packagelist=com.mediatek.camera,com.nothing.ois.cal,com.nothing.camera,com.tools.cit,com.android.camera
+persist.vendor.camera.privapp.list=com.android.camera

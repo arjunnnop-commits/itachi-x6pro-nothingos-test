@@ -1,8 +1,6 @@
 # itachi-x6pro-nothingos
 
-Native HAL & hardware bring-up suite adapting the `itachi-x6pro` fixes for **Nothing OS 5.0 (Android 17, SDK 37)** GSI / Port on **POCO X6 Pro (`duchamp`)**.
-
-> **Note:** Camera (`NTCamera` / `MiuiCamera`) is excluded for now (held separately).
+Native HAL, framework & camera bring-up suite adapting the `itachi-x6pro` fixes for **Nothing OS 5.0 (Android 17, SDK 37)** GSI / Port on **POCO X6 Pro (`duchamp`)**.
 
 ## Key Fixes Adapted for Nothing OS 5.0
 
@@ -23,13 +21,17 @@ Native HAL & hardware bring-up suite adapting the `itachi-x6pro` fixes for **Not
    - Bridges `mifaced` `IFace/default` V3 `ISession` (`authenticate`/`enroll`/`detectInteraction` -> `*WithContext`).
 7. **Enforcing SELinux (`stages/stage2_selinux/`)**:
    - `itachi.cil` verified against Nothing OS 5.0 (`plat_sepolicy.cil` + `34.0` + `vendor_sepolicy.cil`) via on-device `/system/bin/secilc`.
+8. **MiuiCamera (`stages/stage6_camera/`, `tools/patch_miuicamera.py`)**:
+   - Ships Nothing OS 5.0 `privapp-permissions-itachi-miuicamera.xml` including `android.permission.DUMP` and `android.permission.TURN_SCREEN_ON` (required by `AppIdPermissionPolicy` to prevent `system_server` bootloop when installing `com.android.camera` in `/system_ext/priv-app/MiuiCamera`).
+   - Sets camera props (`ro.product.mod_device=duchamp`, `vendor.camera.aux.packagelist`, `persist.vendor.camera.privapp.list=com.android.camera`).
+   - Patches `MiuiCamera.apk` (`6.4.000540.0`) gate-free, fixes `SoftwareCodecReprocessor` redirect & image closing, fixes Portrait DepthReader format, and fixes `Ln4/o;.run()` (`ParallelSaveRequest`) so 0-EXIF reprocessed JPEGs inherit `mOrientation` (`EXIF 0x112` + MediaStore `orientation`) with upright display angles.
 
 ## Build & ROM Integration
 
 ```bash
-# Build all ARM64 binaries, sign itachi.lic, run host unit tests
+# Build all ARM64 binaries, sync stages -> rom/, verify ELFs, run unit tests
 ./build.sh
 
-# Bake into extracted Nothing OS 5.0 ROM partitions
-./tools/termux_apply_rom.sh --rom-dir /path/to/rom_root
+# Bake into extracted Nothing OS 5.0 ROM partitions (auto-patches/signs MiuiCamera.apk if present or passed via --cam-apk)
+./tools/termux_apply_rom.sh --rom-dir /path/to/rom_root [--cam-apk /path/to/MiuiCamera.apk]
 ```

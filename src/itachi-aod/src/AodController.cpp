@@ -4,6 +4,7 @@
 
 #include "AodController.h"
 #include "AodConfig.h"
+#include "BrightnessPolicy.h"
 #include "binder_ndk_platform.h"
 
 #include <algorithm>
@@ -124,6 +125,7 @@ void AodController::reapplyBacklight(bool kickTransition) {
     if ((kickTransition || mLastWritten != '0') && readDozeBrightness() != '0') {
         writeDozeBrightness('0');
     }
+    if (readDozeBrightness() != '0') return;
     int cloneVal = readBrightnessClone();
     int fd = open(kLcdBacklightPath, O_RDWR);
     if (fd < 0) return;
@@ -134,12 +136,14 @@ void AodController::reapplyBacklight(bool kickTransition) {
         return;
     }
     int cur = std::atoi(buf);
-    int target = (cloneVal > 200) ? std::max(cur, cloneVal) : cur;
-    // While Framework RampAnimator slowly climbs from Doze level_0=0 (rampSpeed=0.7),
-    // clamp panel backlight to pre-AOD interactive brightness so unlock never flashes dim.
-    if (mLastOnBrightness > 200 &&
-        (target <= 200 || (mWakeHoldActive && target < mLastOnBrightness - 50))) {
-        target = mLastOnBrightness;
+    int thresholdPct = mWakeHoldActive ? 90 : 85;
+    int target = itachi_brightness::computeRestoreTarget(cur, cloneVal, mLastOnBrightness, thresholdPct);
+    if (target <= 0 && kickTransition && cloneVal > itachi_brightness::kDozeBrightnessFloor) {
+        target = std::max(cur, cloneVal);
+    }
+    if (target <= 0) {
+        close(fd);
+        return;
     }
     if (target > 2 && cur != target) {
         char tmp[32];
@@ -236,8 +240,9 @@ int AodController::tick() {
             startWakeHold(now, 750);
         } else if (interactive && mWakeHoldActive) {
             int freshClone = readBrightnessClone();
-            bool minHoldDone = (now - mWakeStartedAt >= std::chrono::milliseconds(250));
-            bool cloneAtTarget = (mLastOnBrightness > 200 && freshClone >= mLastOnBrightness - 120);
+            bool minHoldDone = (now - mWakeStartedAt >= std::chrono::milliseconds(550));
+            int cloneMargin = std::clamp(mLastOnBrightness / 10, 12, 120);
+            bool cloneAtTarget = (mLastOnBrightness > 0 && freshClone >= mLastOnBrightness - cloneMargin);
             if (!cloneAtTarget) {
                 mRampSettledTicks = 0;
             }
@@ -256,12 +261,38 @@ int AodController::tick() {
                     writeDozeBrightness('0');
                 }
             }
+            char dozeCh = readDozeBrightness();
             int curLcd = readLcdBacklight();
-            if (curLcd > 200 && cloneVal > 200 && std::abs(curLcd - cloneVal) <= 60) {
-                mLastOnBrightness = std::max(curLcd, cloneVal);
-                mLowOnStreakTicks = 0;
-            } else if (curLcd <= 200 && cloneVal <= 20 && mLastOnBrightness > 200) {
-                // Catch ultra-fast AOD->wake where DisplayPowerController missed transition
+            if (dozeCh == '0' && cloneVal > itachi_brightness::kDozeBrightnessFloor) {
+                int stableTol = std::max(4, cloneVal / 50);
+                if (std::abs(cloneVal - mCandidateBrightness) <= stableTol) {
+                    ++mCandidateStableTicks;
+                } else {
+                    mCandidateBrightness = cloneVal;
+                    mCandidateStableTicks = 1;
+                }
+                if (itachi_brightness::shouldSampleNormalBrightness(curLcd, cloneVal, dozeCh)) {
+                    if (mCandidateStableTicks >= 2) {
+                        mLastOnBrightness = std::max(curLcd, cloneVal);
+                    }
+                    mLowOnStreakTicks = 0;
+                } else if (mCandidateStableTicks >= 8 && curLcd > cloneVal + stableTol) {
+                    // Framework slider was lowered below stale mLastOnBrightness; converge back to cloneVal
+                    mLastOnBrightness = cloneVal;
+                    mLowOnStreakTicks = 0;
+                    reapplyBacklight(true);
+                } else if (itachi_brightness::needsFastWakeCatch(curLcd, cloneVal, mLastOnBrightness, 85)) {
+                    mLowOnStreakTicks = 0;
+                    mWakeHoldActive = true;
+                    mWakeFirstKickDone = false;
+                    mWakeHoldUntil = now + std::chrono::milliseconds(850);
+                    reapplyBacklight(true);
+                } else {
+                    mLowOnStreakTicks = 0;
+                }
+            } else if (dozeCh == '0' &&
+                       itachi_brightness::needsFastWakeCatch(curLcd, cloneVal, mLastOnBrightness, 85)) {
+                // Catch ultra-fast AOD->wake where cloneVal is still 0
                 if (++mLowOnStreakTicks >= 2) {
                     mLowOnStreakTicks = 0;
                     mWakeHoldActive = true;

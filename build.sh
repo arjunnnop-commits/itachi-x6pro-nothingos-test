@@ -65,6 +65,7 @@ $CXX -std=c++20 -O2 -flto -Wall -Wextra -shared -fPIC \
     -o "$ROOT/stages/stage3_fod_hal/vendor/lib64/libitachi_face_shim.so"
 
 $CXX -std=c++20 -O2 -flto -Wall -Wextra -shared -fPIC \
+    -I"$ROOT/src/itachi-hal/include" \
     "$ROOT/src/itachi-fp/src/fp_shim.cpp" \
     $LD_COMMON -L"$NATIVE_LIBS" -lbinder_ndk -llog -ldl \
     -o "$ROOT/stages/stage3_fod_hal/vendor/lib64/libitachi_fp_shim.so"
@@ -112,7 +113,7 @@ else
     echo "WARN: Signing key not found at $SIGNING_KEY"
 fi
 
-g++ -std=c++20 -O2 -Wall -Wextra "$ROOT/src/tests/test_logic.cpp" -o "$ROOT/build/tests/test_logic"
+g++ -std=c++20 -O2 -Wall -Wextra -I"$ROOT/src/itachi-hal/include" "$ROOT/src/tests/test_logic.cpp" -o "$ROOT/build/tests/test_logic"
 "$ROOT/build/tests/test_logic"
 
 g++ -std=c++20 -O2 -Wall -DITACHI_DEV \

@@ -7,7 +7,7 @@
 af84bef70f4181391926fb2d58e0c13c64190cf9b9cf57ab01386d66c7e09474  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
 3035664762505c8cc6391b225033f53281dadf4e9046e4475dc9099612ce60cf  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk
 8c63491485ae31c3f05de8dcff3357048bd24ec360e7f3b206811627b4212612  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk.idsig
-c82fbfd20966cbcdbd32ca2e5c6741819cfb8304dc12f8d0dd38c19b13348583  ./vendor/bin/hw/itachi-aod
+1d79a623d3b4d3bedd5236c258c0d31878ba8a70e32b76bde45b6ba93a356c52  ./vendor/bin/hw/itachi-aod
 41a1a379418d6c324d30a37b88808c1bac66de637f8218c25bf451b9f24ed557  ./vendor/bin/hw/itachi-fod
 011f07e6d886a3a0160ee7f04d76bbb57818790e71398f6d6e65b1633473d044  ./vendor/bin/hw/itachi-vibrator
 ca04694441cdf2e5d9dc36048fcd83c9969bc234832bc1b572e379dcf08a4f18  ./vendor/build.prop.append
@@ -16,7 +16,7 @@ fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/i
 a30c49d7e40f34dd39a8f47fa84ad95fa504fc9a3f5ace8c79260dfab776d4f7  ./vendor/etc/init/vendor.itachi.fod.rc
 96e6b07986109837b9205498b60b65705f34661e278274e3c1826d6eeeafb804  ./vendor/etc/init/vendor.itachi.fp.rc
 2bd3a68ac8fd2de70dfc29f1acd195d1600d7cd002b5778c4a239a75e2db954d  ./vendor/etc/init/vendor.itachi.vibrator.rc
-ff5e3def217899efd8a1bcb36046048a1964bbf401fe011470efa18f6ecdf15b  ./vendor/etc/itachi.lic
+9e3eb333d4237c01ed068cce44cfec54443a8e97a1018d4c44d4d7957106aaba  ./vendor/etc/itachi.lic
 8a28a3d5389e940a08baa3111d861417646de0dce46abc817014f92c722dcdc7  ./vendor/etc/richtapresources/NT_OnOff_button.he
 224a1919e9dba60508f6f17aa358ede273f369c6deba31040ee5197a1afe5117  ./vendor/etc/richtapresources/NT_charge.he
 b6aefb8440a1eb68928de8715cfc6137c82b512e018bb8fe3f20c18d41b771a1  ./vendor/etc/richtapresources/NT_unlock_error.he
@@ -41,6 +41,6 @@ fb8c5a57b6499410911fd154bd0512acecd371a0f4b4c6ee2302176a18adac23  ./vendor/etc/r
 635327368692ce600407ed3956d8c5fb2c84eecd48b549f307b6db3fe30288ce  ./vendor/etc/selinux/itachi_service_contexts
 29301bfd5d6bbc7b62ef302fd2be6509a9090c06864c7bbc20bd97923e49cb27  ./vendor/etc/vintf/manifest/itachi_hal_manifest.xml
 854fa75265596224a87dc2ad340eb2a14fc01b40da3e4c5a57080bddb03e322a  ./vendor/lib64/libitachi_face_shim.so
-371dbab6f2b2cfcd53efb5ce4f602cbadeab3f11540815b980da45d3ae0af945  ./vendor/lib64/libitachi_fp_shim.so
+c0a52718dd39f00905f7edb60349719f3c637da6f495b451bb306f2a17197a3f  ./vendor/lib64/libitachi_fp_shim.so
 6c9c5666f7cc788a5880b874719ec863c4e5caa360d06d2d71f61259f21421ef  ./vendor/usr/keylayout/goodix_ts.kl
-fab8513d1f634890de9261ac616b907fcb759b94211bb97cc0f5f311511db9b9  ./vendor/usr/keylayout/itachi-fod-wake.kl
+09931a6f328c9f2dfdba0c3920c070f015b91a7b170126193bcce7dd45d8407a  ./vendor/usr/keylayout/itachi-fod-wake.kl

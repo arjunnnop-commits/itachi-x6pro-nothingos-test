@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "BrightnessPolicy.h"
+
 namespace {
 
 // 1. FOD / LHBM State Machine
@@ -112,6 +114,40 @@ void testEnrollProgress() {
     std::printf("[PASS] testEnrollProgress\n");
 }
 
+void testRelativeBrightnessPolicy() {
+    using namespace itachi_brightness;
+    // Doze mode never samples
+    assert(!shouldSampleNormalBrightness(80, 80, '1'));
+    assert(!shouldSampleNormalBrightness(0, 80, '0'));
+    // Dim manual/auto brightness (30, 80, 150) samples cleanly when converged
+    assert(shouldSampleNormalBrightness(30, 30, '0'));
+    assert(shouldSampleNormalBrightness(80, 82, '0'));
+    assert(shouldSampleNormalBrightness(150, 150, '0'));
+    assert(shouldSampleNormalBrightness(3815, 3815, '0'));
+    // Mid-ramp divergence rejected
+    assert(!shouldSampleNormalBrightness(100, 3815, '0'));
+
+    // Restore at dim brightness (saved=30, cur=0 or cur=15 < 85% of 30)
+    assert(computeRestoreTarget(0, 0, 30, 85) == 30);
+    assert(computeRestoreTarget(15, 30, 30, 85) == 30);
+    // Restore at 80 & 150 when cur dropped dim
+    assert(computeRestoreTarget(40, 80, 80, 90) == 80);
+    assert(computeRestoreTarget(100, 150, 150, 90) == 150);
+    // Never write below clone even when cur >= 90% of ref
+    assert(computeRestoreTarget(145, 150, 150, 90) == 150);
+    // Already converged at clone & saved -> no write needed
+    assert(computeRestoreTarget(80, 80, 80, 90) == 0);
+    assert(computeRestoreTarget(3815, 3815, 3815, 90) == 0);
+
+    // Fast wake catch triggers when panel lags clone or clone=0 while saved>0
+    assert(needsFastWakeCatch(0, 0, 30, 85));
+    assert(needsFastWakeCatch(60, 80, 80, 85));
+    assert(!needsFastWakeCatch(80, 80, 80, 85));
+    // Lowering slider to dim level (cur==clone) must not false-trigger wake hold
+    assert(!needsFastWakeCatch(297, 297, 3815, 85));
+    std::printf("[PASS] testRelativeBrightnessPolicy\n");
+}
+
 } // namespace
 
 int main() {
@@ -119,6 +155,7 @@ int main() {
     testAodDozeMapping();
     testWakeGestures();
     testEnrollProgress();
-    std::printf("ALL 4 LOGIC SUITES PASSED\n");
+    testRelativeBrightnessPolicy();
+    std::printf("ALL 5 LOGIC SUITES PASSED\n");
     return 0;
 }

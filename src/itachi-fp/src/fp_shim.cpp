@@ -27,6 +27,8 @@
 #include <unistd.h>
 #include <utility>
 
+#include "BrightnessPolicy.h"
+
 #define LOG_TAG "itachi-fp"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
@@ -242,15 +244,15 @@ void writePanelBacklight(int target) {
 
 void sampleNormalBrightness() {
     int dfd = open(kDozeBrightnessPath, O_RDONLY);
+    char dozeCh = '0';
     if (dfd >= 0) {
-        char ch = '0';
-        ssize_t n = read(dfd, &ch, 1);
+        ssize_t n = read(dfd, &dozeCh, 1);
         close(dfd);
-        if (n == 1 && ch != '0') return;
+        if (n == 1 && dozeCh != '0') return;
     }
     int cur = readIntSysfs(kLcdBacklightPath);
     int cloneVal = readIntSysfs(kBrightnessClonePath);
-    if (cur > 200 && cloneVal > 200 && std::abs(cur - cloneVal) <= 60) {
+    if (itachi_brightness::shouldSampleNormalBrightness(cur, cloneVal, dozeCh)) {
         gLastOnBrightness.store(std::max(cur, cloneVal), std::memory_order_release);
     }
 }
@@ -258,10 +260,14 @@ void sampleNormalBrightness() {
 void restoreBacklightBeforeLhbm(const char* source) {
     int saved = gLastOnBrightness.load(std::memory_order_acquire);
     int cur = readIntSysfs(kLcdBacklightPath);
-    if (saved > 200 && cur >= 0 && cur < (saved * 8) / 10) {
+    int cloneVal = readIntSysfs(kBrightnessClonePath);
+    int target = itachi_brightness::computeRestoreTarget(cur, cloneVal, saved, 80);
+    if (target > itachi_brightness::kDozeBrightnessFloor) {
         clearDozeBrightnessIfSet();
-        writePanelBacklight(saved);
-        LOGI("Pre-LHBM backlight restore (%s: cur=%d -> saved=%d)", source, cur, saved);
+        if (readIntSysfs(kDozeBrightnessPath) > 0) return;
+        writePanelBacklight(target);
+        LOGI("Pre-LHBM backlight restore (%s: cur=%d clone=%d saved=%d -> target=%d)",
+             source, cur, cloneVal, saved, target);
     }
 }
 
@@ -269,23 +275,22 @@ void reapplyPanelBacklightAfterLhbm() {
     usleep(60000);
     clearDozeBrightnessIfSet();
 
+    int saved = gLastOnBrightness.load(std::memory_order_acquire);
     int cur = readIntSysfs(kLcdBacklightPath);
     int cloneVal = readIntSysfs(kBrightnessClonePath);
+    int ref = std::max(saved, std::max(0, cloneVal));
     // On fast FOD unlock, DisplayManager may update brightness_clone slightly after LHBM off
-    for (int i = 0; i < 3 && cur <= 250 && cloneVal <= 250; ++i) {
+    for (int i = 0; i < 3 && (cur <= 0 || (ref > 0 && cur < (ref * 85) / 100 && cloneVal < (ref * 85) / 100)); ++i) {
         usleep(40000);
         clearDozeBrightnessIfSet();
         cur = readIntSysfs(kLcdBacklightPath);
         cloneVal = readIntSysfs(kBrightnessClonePath);
+        ref = std::max(saved, std::max(0, cloneVal));
     }
 
-    int saved = gLastOnBrightness.load(std::memory_order_acquire);
     bool authOk = gLastAuthSucceeded.load(std::memory_order_acquire);
-    int target = (cloneVal > 200) ? std::max(cur, cloneVal) : cur;
-    if (authOk && saved > 200 && target < (saved * 9) / 10) {
-        target = std::max(target, saved);
-    }
-    if (target > 200) {
+    int target = itachi_brightness::computeRestoreTarget(cur, cloneVal, authOk ? saved : 0, 90);
+    if (target > itachi_brightness::kDozeBrightnessFloor && readIntSysfs(kDozeBrightnessPath) <= 0) {
         writePanelBacklight(target);
         LOGI("Re-applied backlight after LHBM (cur=%d clone=%d saved=%d -> target=%d)",
              cur, cloneVal, saved, target);
@@ -294,13 +299,11 @@ void reapplyPanelBacklightAfterLhbm() {
     // Second pass catches race where framework ramps backlight slightly after LHBM release
     usleep(120000);
     clearDozeBrightnessIfSet();
+    if (readIntSysfs(kDozeBrightnessPath) > 0) return;
     int cur2 = readIntSysfs(kLcdBacklightPath);
     int clone2 = readIntSysfs(kBrightnessClonePath);
-    int target2 = (clone2 > 200) ? std::max(cur2, clone2) : cur2;
-    if (authOk && saved > 200 && target2 < (saved * 9) / 10) {
-        target2 = std::max(target2, saved);
-    }
-    if (target2 > 200 && cur2 < target2) {
+    int target2 = itachi_brightness::computeRestoreTarget(cur2, clone2, authOk ? saved : 0, 90);
+    if (target2 > itachi_brightness::kDozeBrightnessFloor && cur2 < target2) {
         writePanelBacklight(target2);
         LOGI("Re-applied backlight pass2 (cur=%d clone=%d saved=%d -> target=%d)",
              cur2, clone2, saved, target2);

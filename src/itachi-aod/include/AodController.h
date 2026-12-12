@@ -31,6 +31,8 @@ private:
     bool mLastInteractive = true;
     int mLastCloneVal = 0;
     int mLastOnBrightness = 0;
+    int mCandidateBrightness = 0;
+    int mCandidateStableTicks = 0;
     int mLowOnStreakTicks = 0;
     int mIdleDozeCheckTicks = 0;
     char mLastWritten = '0';

@@ -95,6 +95,14 @@ void emitKey(int ufd, uint16_t keyCode) {
     write(ufd, ev, sizeof(ev));
 }
 
+void emitSingleTap(int ufd) {
+    // Emit kScanSingleTapOut (143 -> WAKEUP in itachi-fod-wake.kl): Nothing OS
+    // PhoneWindowManager intercepts scanCode 143 and dispatches onSystemKeyPressed(1002)
+    // -> KeyguardViewMediatorEx.onKeyGestureSingleTap() -> DozeTriggersEx.handleSingleTapEvent()
+    // which lights up the FOD icon ("tap to show") and AOD even when doze_always_on=0.
+    emitKey(ufd, kScanSingleTapOut);
+}
+
 void emitInstantWakeup(int ufd) {
     // Emit kScanUinputWake (144 -> WAKEUP via itachi-fod-wake.kl) rather than
     // KEY_WAKEUP (143), because Nothing OS PhoneWindowManager intercepts scanCode 143
@@ -314,31 +322,6 @@ static bool isSysfsEnabled(const char* path) {
     return std::strstr(buf, "disabled") == nullptr;
 }
 
-static void triggerNothingAodPulse() {
-    // Double-fork so init reaps the short-lived child and watchLoop never blocks or leaves zombies
-    pid_t pid = fork();
-    if (pid == 0) {
-        pid_t grand = fork();
-        if (grand == 0) {
-            int devnull = open("/dev/null", O_RDWR);
-            if (devnull >= 0) {
-                dup2(devnull, STDIN_FILENO);
-                dup2(devnull, STDOUT_FILENO);
-                dup2(devnull, STDERR_FILENO);
-                if (devnull > 2) close(devnull);
-            }
-            execl("/system/bin/am", "am", "broadcast", "-a",
-                  "com.android.systemui.doze.pulse", nullptr);
-            _exit(127);
-        }
-        _exit(0);
-    }
-    if (pid > 0) {
-        int st = 0;
-        waitpid(pid, &st, 0);
-    }
-}
-
 void FodWatcher::watchLoop() {
     int evfd = openGoodixTsFd();
     if (evfd < 0) {
@@ -425,10 +408,10 @@ void FodWatcher::watchLoop() {
                             auto durMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - downTime).count();
                             int32_t dx = std::abs(curX - downX);
                             int32_t dy = std::abs(curY - downY);
-                            if (durMs <= 280 && dx <= 700 && dy <= 700) {
+                            if (durMs <= 350 && dx <= 700 && dy <= 700) {
                                 auto gapMs = std::chrono::duration_cast<std::chrono::milliseconds>(downTime - prevTapTime).count();
                                 if (hasPrevTap && prevTapInteractive == interactiveNow &&
-                                    gapMs >= 30 && gapMs <= 450 &&
+                                    gapMs >= 10 && gapMs <= 550 &&
                                     std::abs(downX - prevTapX) <= 1800 &&
                                     std::abs(downY - prevTapY) <= 1800) {
                                     if (interactiveNow) {
@@ -453,6 +436,12 @@ void FodWatcher::watchLoop() {
                                     prevTapX = downX;
                                     prevTapY = downY;
                                     prevTapTime = now;
+                                    if (!interactiveNow && !isInPocket() &&
+                                        now - lastSingleTap >= std::chrono::milliseconds(500)) {
+                                        lastSingleTap = now;
+                                        emitSingleTap(mUinputFd);
+                                        LOGI("[FOD] AOD BTN_TOUCH single-tap -> scan=143 (x=%d y=%d)", downX / 16, downY / 16);
+                                    }
                                 }
                             } else {
                                 hasPrevTap = false;
@@ -519,10 +508,10 @@ void FodWatcher::watchLoop() {
 
                 now = std::chrono::steady_clock::now();
                 if (isSingleTap) {
-                    if (now - lastSingleTap < std::chrono::milliseconds(800)) continue;
+                    if (now - lastSingleTap < std::chrono::milliseconds(500)) continue;
                     lastSingleTap = now;
-                    triggerNothingAodPulse();
-                    LOGI("[FOD] Single-tap -> com.android.systemui.doze.pulse");
+                    emitSingleTap(mUinputFd);
+                    LOGI("[FOD] Single-tap (354) -> scan=143 (onSystemKeyPressed 1002)");
                     continue;
                 }
 

@@ -15,8 +15,9 @@ Native HAL, framework & camera bring-up suite adapting the `itachi-x6pro` fixes 
    - Ships static RRO `/system_ext/overlay/ItachiX6ProFrameworkOverlay.apk` (`config_dozeAlwaysOnDisplayAvailable`, `config_automatic_brightness_available`, `config_dozeComponent`).
 4. **3-sec AOD & Wake Backlight (`itachi-aod`)**:
    - Polls `IPowerManager::isInteractive()` (verified tx `21` on Nothing OS Android 17 `framework.jar`), drives `/sys/class/mi_display/disp-DSI-0/doze_brightness` cleanly during DOZE, and re-applies `lcd-backlight` on wake.
-5. **Screen-Off FOD, DT2W, Raise-to-Wake & Pocket Gate (`itachi-fod`, `itachi-sensors`, `goodix_ts.kl`)**:
-   - Arms `ITouchFeature` (`mode 10`=FOD, `mode 11`=AOD, `mode 14`=DT2W), adds `/vendor/usr/keylayout/goodix_ts.kl` (`key 143 WAKEUP`, `key 338 WAKEUP`), boosts CPU frequencies on FOD wakeup (`338`), pulses `awinic_haptic`, and watches `xiaomi.sensor.pocket` + `xiaomi.sensor.pickup`.
+5. **Screen-Off FOD, DT2W, Raise-to-Wake & Pocket Gate (`itachi-fod`, `itachi-sensors`, `goodix_ts.kl`, `itachi-fod-wake.kl`)**:
+   - Arms `ITouchFeature` (`mode 10`=FOD, `mode 11`=AOD, `mode 14`=DT2W), adds `/vendor/usr/keylayout/goodix_ts.kl` (`key 143 WAKEUP`, `key 338 WAKEUP`) and `itachi-fod-wake.kl` (`key 142 SLEEP`, `key 143 WAKEUP`, `key 144 WAKEUP`, `key 249 F13`).
+   - Dispatches single-tap (`354` and AOD `BTN_TOUCH`) via `scanCode 143` (`PhoneWindowManager` -> `onSystemKeyPressed(1002)` -> `DozeTriggersEx.handleSingleTapEvent()`) and DT2W/FOD wake via `scanCode 144` / `249`, plus CPU boost, haptic pulse, and `xiaomi.sensor.pocket` + `xiaomi.sensor.pickup` gating.
 6. **Face Unlock Compat (`libitachi_face_shim.so` via `vendor.itachi.face.rc`)**:
    - Bridges `mifaced` `IFace/default` V3 `ISession` (`authenticate`/`enroll`/`detectInteraction` -> `*WithContext`).
 7. **Enforcing SELinux (`stages/stage2_selinux/`)**:

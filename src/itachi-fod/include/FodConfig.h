@@ -15,7 +15,8 @@ inline constexpr const char* kUinputDeviceName = "itachi-fod-wake";
 inline constexpr uint16_t kScanFodTouch = 338;
 inline constexpr uint16_t kScanSingleTap = 354;
 inline constexpr uint16_t kScanBtnTouch = 330; // BTN_TOUCH during DOZE before tp suspend
-inline constexpr uint16_t kScanUinputWake = 144; // Maps to WAKEUP in itachi-fod-wake.kl (bypasses scanCode 143 filter)
+inline constexpr uint16_t kScanSingleTapOut = 143; // Maps to WAKEUP scanCode 143 -> Nothing PWM onSystemKeyPressed(1002) single-tap AOD/FOD
+inline constexpr uint16_t kScanUinputWake = 144;   // Maps to WAKEUP in itachi-fod-wake.kl (bypasses scanCode 143 filter)
 inline constexpr uint16_t kScanFodKey = 249;     // Maps to Nothing OS onSystemKeyPressed(1000/1001) FOD scan anim
 inline constexpr uint32_t kPowerIsInteractiveTxn = 21;
 

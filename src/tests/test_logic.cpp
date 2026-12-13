@@ -10,6 +10,7 @@
 
 #include "BrightnessPolicy.h"
 #include "ChargingPolicy.h"
+#include "DisplayPolicy.h"
 
 namespace {
 
@@ -180,6 +181,25 @@ void testChargingPolicy() {
     std::printf("[PASS] testChargingPolicy\n");
 }
 
+void testDisplayPolicy() {
+    using namespace itachi_display;
+    // Raw ALS curve: dark <= 15 -> 0.06, indoor ~120 -> 0.22, torch >= 10000 -> 1.0
+    assert(computeBrightnessFromRawAls(0.0f) <= 0.061f);
+    assert(computeBrightnessFromRawAls(120.0f) > 0.21f && computeBrightnessFromRawAls(120.0f) < 0.23f);
+    assert(computeBrightnessFromRawAls(3000.0f) > 0.75f && computeBrightnessFromRawAls(3000.0f) < 0.85f);
+    assert(computeBrightnessFromRawAls(12000.0f) >= 0.999f);
+
+    // Color temperature: 6500K neutral -> identity; <6500K warm -> lower B; >6500K cool -> lower R
+    auto n = computeColorTempRgb(6500);
+    assert(n.isIdentity());
+    auto w = computeColorTempRgb(5000);
+    assert(!w.isIdentity() && w.r >= 0.999f && w.b < w.g && w.g < w.r);
+    auto c = computeColorTempRgb(8000);
+    assert(!c.isIdentity() && c.b >= 0.999f && c.r < c.g && c.g < c.b);
+
+    std::printf("[PASS] testDisplayPolicy\n");
+}
+
 } // namespace
 
 int main() {
@@ -189,6 +209,7 @@ int main() {
     testEnrollProgress();
     testRelativeBrightnessPolicy();
     testChargingPolicy();
-    std::printf("ALL 6 LOGIC SUITES PASSED\n");
+    testDisplayPolicy();
+    std::printf("ALL 7 LOGIC SUITES PASSED\n");
     return 0;
 }

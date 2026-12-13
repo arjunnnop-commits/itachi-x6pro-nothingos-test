@@ -1,6 +1,6 @@
 5c0a841bb046b899ee124fb09b5f6ec509910cb54e557b7d9d282af478941f08  ./odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
 36272f195540583b604e7ebf65094efdb9d1e881037f5b22bde4290ee9b879bb  ./system/build.prop.append
-c555f6120b829196f910e96b85eef06cfa37c6c8392760cac0e5b5119151a092  ./system_ext/bin/itachi-sensors
+bf0ad381a22f7bd328faffb41f2812f6f8bb52ee6855c8f72dc8a47aa981ffbb  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc
 91fa3b543182ad116167134b838506aad9c3c6b9f0db4508f38af06b43aba9cb  ./system_ext/etc/init/system_ext.itachi.zram.rc
 759fef4ce45af6ec1ef51283b9a7bdbebd5f61f10f696e85611ac7a46960b9da  ./system_ext/etc/permissions/privapp-permissions-itachi-miuicamera.xml
@@ -16,7 +16,7 @@ fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/i
 a30c49d7e40f34dd39a8f47fa84ad95fa504fc9a3f5ace8c79260dfab776d4f7  ./vendor/etc/init/vendor.itachi.fod.rc
 96e6b07986109837b9205498b60b65705f34661e278274e3c1826d6eeeafb804  ./vendor/etc/init/vendor.itachi.fp.rc
 2bd3a68ac8fd2de70dfc29f1acd195d1600d7cd002b5778c4a239a75e2db954d  ./vendor/etc/init/vendor.itachi.vibrator.rc
-12f2bf8021882a58b188f097f5c9787e8b699ae2133e9d57938dbfa07c46791f  ./vendor/etc/itachi.lic
+58d16b46c64cbbd48d3ed90324b4fefdb4cd7d91d6e5a6d3ac0a5e80ce1609b2  ./vendor/etc/itachi.lic
 8a28a3d5389e940a08baa3111d861417646de0dce46abc817014f92c722dcdc7  ./vendor/etc/richtapresources/NT_OnOff_button.he
 224a1919e9dba60508f6f17aa358ede273f369c6deba31040ee5197a1afe5117  ./vendor/etc/richtapresources/NT_charge.he
 b6aefb8440a1eb68928de8715cfc6137c82b512e018bb8fe3f20c18d41b771a1  ./vendor/etc/richtapresources/NT_unlock_error.he

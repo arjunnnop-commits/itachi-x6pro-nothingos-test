@@ -8,11 +8,13 @@
 
 #include "AuthorGate.h"
 #include "ChargingPolicy.h"
+#include "DisplayPolicy.h"
 #include <android/log.h>
 #include <android/looper.h>
 #include <android/sensor.h>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -147,6 +149,86 @@ int readBatteryHealthSetting() {
     return std::atoi(buf);
 }
 
+int readSettingInt(const char* cmd, int fallback) {
+    FILE* fp = popen(cmd, "r");
+    if (!fp) return fallback;
+    char buf[32] = {};
+    if (!std::fgets(buf, sizeof(buf), fp)) {
+        pclose(fp);
+        return fallback;
+    }
+    pclose(fp);
+    if (buf[0] < '0' || buf[0] > '9') return fallback;
+    return std::atoi(buf);
+}
+
+class ColorTempSync {
+public:
+    void tick() {
+        const int kelvin = readSettingInt(
+            "/system/bin/cmd settings get global current_screen_color_temperature 2>/dev/null",
+            6500);
+        if (kelvin == lastKelvin_) return;
+        lastKelvin_ = kelvin;
+
+        const auto gains = itachi_display::computeColorTempRgb(kelvin);
+        char cmd[256];
+        if (gains.isIdentity()) {
+            std::snprintf(cmd, sizeof(cmd),
+                "/system/bin/service call SurfaceFlinger 1015 i32 0 >/dev/null 2>&1");
+        } else {
+            std::snprintf(cmd, sizeof(cmd),
+                "/system/bin/service call SurfaceFlinger 1015 i32 1 "
+                "f %.3f f 0 f 0 f 0 f 0 f %.3f f 0 f 0 f 0 f 0 f %.3f f 0 f 0 f 0 f 0 f 1.0 >/dev/null 2>&1",
+                gains.r, gains.g, gains.b);
+        }
+        std::system(cmd);
+        LOGI("ColorTempSync kelvin=%d -> rgb=(%.3f,%.3f,%.3f)", kelvin, gains.r, gains.g, gains.b);
+    }
+
+private:
+    int lastKelvin_ = -1;
+};
+
+class AutoBrightnessSync {
+public:
+    void onRawSample(float rawClear) {
+        if (rawClear < 0.0f) return;
+        if (!hasSample_) {
+            emaRaw_ = rawClear;
+            hasSample_ = true;
+        } else {
+            emaRaw_ = 0.45f * rawClear + 0.55f * emaRaw_;
+        }
+    }
+
+    void tick() {
+        if (!hasSample_) return;
+        if (readSettingInt("/system/bin/cmd settings get system screen_brightness_mode 2>/dev/null", 0) != 1) {
+            return;
+        }
+        const int doze = readSysfsInt("/sys/class/mi_display/disp-DSI-0/doze_brightness", 0);
+        const int clone = readSysfsInt("/sys/class/mi_display/disp-DSI-0/brightness_clone", 0);
+        if (doze != 0 || clone <= 0) return;
+
+        const float target = itachi_display::computeBrightnessFromRawAls(emaRaw_);
+        if (lastApplied_ >= 0.0f && std::fabs(target - lastApplied_) < 0.04f) {
+            return;
+        }
+        lastApplied_ = target;
+        char cmd[128];
+        std::snprintf(cmd, sizeof(cmd),
+            "/system/bin/cmd display set-brightness %.3f >/dev/null 2>&1", target);
+        std::system(cmd);
+        LOGI("AutoBrightnessSync raw=%.1f -> target=%.3f", emaRaw_, target);
+    }
+
+private:
+    bool hasSample_ = false;
+    float emaRaw_ = 0.0f;
+    float lastApplied_ = -1.0f;
+};
+
 class ChargingSync {
 public:
     void tick() {
@@ -203,13 +285,15 @@ int main() {
     const ASensor* pocket = ASensorManager_getDefaultSensor(sm, 33171095);
     if (!pocket) pocket = ASensorManager_getDefaultSensor(sm, 33171027);
     const ASensor* pickup = ASensorManager_getDefaultSensor(sm, 33171036);
-    if (!pocket || !pickup) {
+    const ASensor* alsRaw = ASensorManager_getDefaultSensor(sm, 33171111);
+    if (!pocket || !pickup || !alsRaw) {
         ASensorList list = nullptr;
         int cnt = ASensorManager_getSensorList(sm, &list);
         for (int i = 0; i < cnt && list; ++i) {
             int t = ASensor_getType(list[i]);
             if (!pocket && (t == 33171095 || t == 33171027)) pocket = list[i];
             if (!pickup && t == 33171036) pickup = list[i];
+            if (!alsRaw && t == 33171111) alsRaw = list[i];
         }
     }
 
@@ -227,13 +311,22 @@ int main() {
         ASensorEventQueue_enableSensor(queue, pickup);
         ASensorEventQueue_setEventRate(queue, pickup, 200000);
     }
-    LOGI("itachi-sensors online (pocket=%d, pickup=%d)", pocket != nullptr, pickup != nullptr);
+    if (alsRaw) {
+        ASensorEventQueue_enableSensor(queue, alsRaw);
+        ASensorEventQueue_setEventRate(queue, alsRaw, 200000);
+    }
+    LOGI("itachi-sensors online (pocket=%d, pickup=%d, alsRaw=%d)",
+         pocket != nullptr, pickup != nullptr, alsRaw != nullptr);
 
     BinderLiveness liveness;
     liveness.init();
     ChargingSync chargingSync;
+    ColorTempSync colorTempSync;
+    AutoBrightnessSync autoBrightnessSync;
     auto lastLivenessCheck = std::chrono::steady_clock::now();
     auto lastChargingCheck = std::chrono::steady_clock::now() - std::chrono::seconds(5);
+    auto lastColorTempCheck = std::chrono::steady_clock::now() - std::chrono::seconds(2);
+    auto lastAlsCheck = std::chrono::steady_clock::now();
 
     bool inPocket = false;
     auto lastWake = std::chrono::steady_clock::now() - std::chrono::seconds(5);
@@ -249,6 +342,14 @@ int main() {
         if (nowCheck - lastChargingCheck >= std::chrono::seconds(5)) {
             lastChargingCheck = nowCheck;
             chargingSync.tick();
+        }
+        if (nowCheck - lastColorTempCheck >= std::chrono::milliseconds(1500)) {
+            lastColorTempCheck = nowCheck;
+            colorTempSync.tick();
+        }
+        if (nowCheck - lastAlsCheck >= std::chrono::milliseconds(800)) {
+            lastAlsCheck = nowCheck;
+            autoBrightnessSync.tick();
         }
         int pollRc = ALooper_pollOnce(500, nullptr, nullptr, nullptr);
         if (pollRc == ALOOPER_POLL_ERROR) {
@@ -281,6 +382,8 @@ int main() {
                     if (rmode == AREPORTING_MODE_ONE_SHOT || rmode == AREPORTING_MODE_SPECIAL_TRIGGER) {
                         ASensorEventQueue_enableSensor(queue, pickup);
                     }
+                } else if (alsRaw && ev[i].type == 33171111) {
+                    autoBrightnessSync.onRawSample(ev[i].data[0]);
                 }
             }
         }
@@ -295,6 +398,7 @@ int main() {
 
     if (pocket) ASensorEventQueue_disableSensor(queue, pocket);
     if (pickup) ASensorEventQueue_disableSensor(queue, pickup);
+    if (alsRaw) ASensorEventQueue_disableSensor(queue, alsRaw);
     ASensorManager_destroyEventQueue(sm, queue);
     if (ufd >= 0) {
         ioctl(ufd, UI_DEV_DESTROY);

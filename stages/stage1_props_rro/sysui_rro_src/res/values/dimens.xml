@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match POCO X6 Pro (duchamp) HyperOS status bar height & cutout/corner alignment -->
+    <dimen name="status_bar_height">40dp</dimen>
+    <dimen name="status_bar_padding_top">6dp</dimen>
+    <dimen name="status_bar_padding_start">16dp</dimen>
+    <dimen name="status_bar_padding_end">16dp</dimen>
+    <dimen name="rounded_corner_content_padding">16dp</dimen>
+</resources>

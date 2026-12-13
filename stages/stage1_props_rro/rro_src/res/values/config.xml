@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brightness & Doze / AOD / Wake -->
+    <bool name="config_automatic_brightness_available">true</bool>
+    <bool name="config_displayBlanksAfterDoze">false</bool>
+    <bool name="config_dozeAfterScreenOffByDefault">false</bool>
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+    <bool name="config_dozeAlwaysOnEnabled">true</bool>
+    <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
+    <bool name="config_supportDoubleTapWake">true</bool>
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+
+    <!-- Display Cutout & Rounded Corners for POCO X6 Pro (duchamp: 1220x2712 @ 480dpi) -->
+    <string name="config_mainBuiltInDisplayCutout">M -34,52 A 34,34 0 1 0 34,52 A 34,34 0 1 0 -34,52 Z</string>
+    <bool name="config_fillMainBuiltInDisplayCutout">false</bool>
+    <dimen name="rounded_corner_radius">40dp</dimen>
+    <dimen name="rounded_corner_radius_top">40dp</dimen>
+    <dimen name="rounded_corner_radius_bottom">40dp</dimen>
+    <dimen name="status_bar_height_portrait">36dp</dimen>
+
+    <!-- Display Color Modes -->
+    <integer-array name="config_availableColorModes">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </integer-array>
+</resources>

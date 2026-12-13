@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "BrightnessPolicy.h"
+#include "ChargingPolicy.h"
 
 namespace {
 
@@ -148,6 +149,37 @@ void testRelativeBrightnessPolicy() {
     std::printf("[PASS] testRelativeBrightnessPolicy\n");
 }
 
+void testChargingPolicy() {
+    using namespace itachi_charging;
+    // Mode 0 (Off): normal charging
+    auto a0 = computeChargingActions(0, 95, true);
+    assert(a0.smartChg == 0 && a0.nightCharging == 0 && !a0.inputSuspend);
+
+    // Mode 1 (Smart Charging): smart_chg + night_charging enabled, no input_suspend
+    auto a1 = computeChargingActions(1, 80, false);
+    assert(a1.smartChg == 1 && a1.nightCharging == 1 && !a1.inputSuspend);
+
+    // Mode 2/3/4 (Custom 70/80/90%): suspend at >= limit, resume at <= limit - 2, hold in hysteresis band
+    auto c70_below = computeChargingActions(2, 68, true);
+    assert(!c70_below.inputSuspend && c70_below.smartChg == 0 && c70_below.nightCharging == 0);
+    auto c70_band = computeChargingActions(2, 69, true);
+    assert(c70_band.inputSuspend);
+    auto c70_hit = computeChargingActions(2, 70, false);
+    assert(c70_hit.inputSuspend);
+
+    auto c80_below = computeChargingActions(3, 79, false);
+    assert(!c80_below.inputSuspend);
+    auto c80_hit = computeChargingActions(3, 80, false);
+    assert(c80_hit.inputSuspend);
+
+    auto c90_hit = computeChargingActions(4, 90, false);
+    assert(c90_hit.inputSuspend);
+    auto c90_resume = computeChargingActions(4, 88, true);
+    assert(!c90_resume.inputSuspend);
+
+    std::printf("[PASS] testChargingPolicy\n");
+}
+
 } // namespace
 
 int main() {
@@ -156,6 +188,7 @@ int main() {
     testWakeGestures();
     testEnrollProgress();
     testRelativeBrightnessPolicy();
-    std::printf("ALL 5 LOGIC SUITES PASSED\n");
+    testChargingPolicy();
+    std::printf("ALL 6 LOGIC SUITES PASSED\n");
     return 0;
 }

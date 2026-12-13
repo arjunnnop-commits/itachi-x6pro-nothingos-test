@@ -365,7 +365,19 @@ if [[ -f "$SERVICES_JAR" ]] && { [[ -n "${SETTINGS_APK:-}" && -f "${SETTINGS_APK
     fi
 fi
 
-echo "=== [3/4] Fixing Permissions ==="
+echo "=== [3/4] Removing Glyph Bloat & Fixing Permissions ==="
+for glyph_dir in \
+    "$SYSTEM_EXT/priv-app/NothingGlyph" \
+    "$SYSTEM_EXT/app/NothingGlyph" \
+    "$SYSTEM_EXT/priv-app/GlyphNotification" \
+    "$SYSTEM_EXT/app/GlyphNotification"; do
+    [[ -d "$glyph_dir" ]] && rm -rf "$glyph_dir" && echo "  -> Removed $glyph_dir"
+done
+for glyph_ovl in \
+    "$PRODUCT/overlay/ExtraDark_NothingGlyphOverlay.apk" \
+    "$SYSTEM_EXT/overlay/ExtraDark_NothingGlyphOverlay.apk"; do
+    [[ -f "$glyph_ovl" ]] && rm -f "$glyph_ovl" && echo "  -> Removed $glyph_ovl"
+done
 for b in \
     "$VENDOR/bin/hw/itachi-fod" \
     "$VENDOR/bin/hw/itachi-aod" \

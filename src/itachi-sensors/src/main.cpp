@@ -7,6 +7,7 @@
 // Watches xiaomi.sensor.pickup (33171036)          -> KEY_WAKEUP via /dev/uinput
 
 #include "AuthorGate.h"
+#include "ChargingPolicy.h"
 #include <android/log.h>
 #include <android/looper.h>
 #include <android/sensor.h>
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -113,6 +115,66 @@ struct BinderLiveness {
     }
 };
 
+int readSysfsInt(const char* path, int fallback) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return fallback;
+    char buf[32] = {};
+    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0) return fallback;
+    return std::atoi(buf);
+}
+
+void writeSysfsInt(const char* path, int val) {
+    int fd = open(path, O_WRONLY);
+    if (fd < 0) return;
+    char buf[16];
+    int len = std::snprintf(buf, sizeof(buf), "%d", val);
+    if (len > 0) write(fd, buf, static_cast<size_t>(len));
+    close(fd);
+}
+
+int readBatteryHealthSetting() {
+    FILE* fp = popen("/system/bin/cmd settings get system nt_battery_health 2>/dev/null", "r");
+    if (!fp) return 0;
+    char buf[32] = {};
+    if (!std::fgets(buf, sizeof(buf), fp)) {
+        pclose(fp);
+        return 0;
+    }
+    pclose(fp);
+    if (buf[0] < '0' || buf[0] > '9') return 0;
+    return std::atoi(buf);
+}
+
+class ChargingSync {
+public:
+    void tick() {
+        const int mode = readBatteryHealthSetting();
+        const int cap = readSysfsInt("/sys/class/power_supply/battery/capacity", 50);
+        const auto act = itachi_charging::computeChargingActions(mode, cap, lastSuspended_);
+        const int suspendVal = act.inputSuspend ? 1 : 0;
+
+        if (mode != lastMode_ || act.smartChg != lastSmart_ || act.nightCharging != lastNight_ || suspendVal != (lastSuspended_ ? 1 : 0)) {
+            writeSysfsInt("/sys/class/power_supply/battery/smart_chg", act.smartChg);
+            writeSysfsInt("/sys/class/power_supply/battery/night_charging", act.nightCharging);
+            writeSysfsInt("/sys/class/power_supply/battery/input_suspend", suspendVal);
+            LOGI("ChargingSync mode=%d cap=%d -> smart_chg=%d night=%d suspend=%d",
+                 mode, cap, act.smartChg, act.nightCharging, suspendVal);
+            lastMode_ = mode;
+            lastSmart_ = act.smartChg;
+            lastNight_ = act.nightCharging;
+            lastSuspended_ = act.inputSuspend;
+        }
+    }
+
+private:
+    int lastMode_ = -1;
+    int lastSmart_ = -1;
+    int lastNight_ = -1;
+    bool lastSuspended_ = false;
+};
+
 } // namespace
 
 int main() {
@@ -169,7 +231,9 @@ int main() {
 
     BinderLiveness liveness;
     liveness.init();
+    ChargingSync chargingSync;
     auto lastLivenessCheck = std::chrono::steady_clock::now();
+    auto lastChargingCheck = std::chrono::steady_clock::now() - std::chrono::seconds(5);
 
     bool inPocket = false;
     auto lastWake = std::chrono::steady_clock::now() - std::chrono::seconds(5);
@@ -181,6 +245,10 @@ int main() {
                 LOGW("sensorservice restarted; exiting for clean reconnect");
                 break;
             }
+        }
+        if (nowCheck - lastChargingCheck >= std::chrono::seconds(5)) {
+            lastChargingCheck = nowCheck;
+            chargingSync.tick();
         }
         int pollRc = ALooper_pollOnce(500, nullptr, nullptr, nullptr);
         if (pollRc == ALOOPER_POLL_ERROR) {

@@ -17,9 +17,7 @@
     <dimen name="rounded_corner_radius">40dp</dimen>
     <dimen name="rounded_corner_radius_top">40dp</dimen>
     <dimen name="rounded_corner_radius_bottom">40dp</dimen>
-    <dimen name="status_bar_height">40dp</dimen>
-    <dimen name="status_bar_height_default">40dp</dimen>
-    <dimen name="status_bar_height_portrait">40dp</dimen>
+    <dimen name="status_bar_height_portrait">36dp</dimen>
 
     <!-- Auto-Brightness Curve & Debounce (POCO X6 Pro tcs3701_als) -->
     <integer name="config_autoBrightnessBrighteningLightDebounce">800</integer>

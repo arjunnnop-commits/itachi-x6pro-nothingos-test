@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="screen_size_for_mp">true</bool>
+    <string name="nt_processor_summary">MediaTek Dimensity 8300-Ultra</string>
+    <string name="nt_processor_summary_custom">MediaTek Dimensity 8300-Ultra</string>
+    <string name="about_phone_camera_rear">MP</string>
+    <string name="about_phone_camera_front">MP</string>
+    <string name="about_phone_hardware_camera_pixel_unit">MP</string>
+    <string name="about_phone_hardware_battery_capacity_unit">%d mAh</string>
+    <string-array name="about_phone_rear_info">
+        <item>64</item>
+        <item>8</item>
+        <item>2</item>
+    </string-array>
+    <string-array name="about_phone_front_info">
+        <item>16</item>
+    </string-array>
+</resources>

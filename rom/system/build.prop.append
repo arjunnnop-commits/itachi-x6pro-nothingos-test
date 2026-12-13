@@ -28,3 +28,8 @@ persist.sys.fp.fod.screenoff=true
 persist.vendor.fingerprint.optical.iconsize=210
 persist.sys.fingerprint.animation=1
 persist.sys.fp.fod.anim=1
+
+# About Phone specs for POCO X6 Pro 5G (duchamp)
+ro.product.marketname=POCO X6 Pro 5G
+ro.product.cpu_info=MediaTek Dimensity 8300-Ultra
+ro.vendor.display.panel.type=1.5K_120Hz_AMOLED

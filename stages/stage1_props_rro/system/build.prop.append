@@ -33,3 +33,7 @@ persist.sys.fp.fod.anim=1
 ro.product.marketname=POCO X6 Pro 5G
 ro.product.cpu_info=MediaTek Dimensity 8300-Ultra
 ro.vendor.display.panel.type=1.5K_120Hz_AMOLED
+
+# Disable BT A2DP / LE Audio hardware offload so MediaTek audio HAL routes to BT earbuds
+persist.bluetooth.a2dp_offload.disabled=true
+persist.bluetooth.leaudio_offload.disabled=true

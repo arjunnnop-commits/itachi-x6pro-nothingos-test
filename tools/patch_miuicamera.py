@@ -129,7 +129,7 @@ dex2[o_base + 0x007F * 2 : o_base + 0x0081 * 2] = bytes.fromhex("390a9200")
 dex2[o_base + 0x0090 * 2 : o_base + 0x0092 * 2] = bytes.fromhex("390e8100")
 dex2[o_base + 0x0111 * 2 : o_base + 0x0145 * 2] = orig_0126_0139 + bytes.fromhex(
     "390c0700"      # if-nez v12, +7
-    "34280500"      # if-lt v8, v2, +5 (already upright portrait e.g. watermarked)
+    "34820500"      # if-lt v2, v8, +5 (already upright portrait e.g. watermarked)
     "01dc"          # move v12, v13
     "281b"          # goto 0145
     "b0cd"          # add-int/2addr v13, v12

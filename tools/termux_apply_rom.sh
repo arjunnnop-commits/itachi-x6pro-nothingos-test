@@ -233,7 +233,7 @@ if [[ "$HAS_CAM_STAGE" -eq 1 ]]; then
     if [[ -n "$CAM_APK" && -f "$CAM_APK" ]]; then
         NEED_CAM_PATCH=1
         if command -v python3 >/dev/null 2>&1; then
-            if python3 -c "import sys,zipfile; d=zipfile.ZipFile(sys.argv[1]).read('classes2.dex'); sys.exit(0 if bytes.fromhex('390c040001dc281d') in d[0x603228+0x120*2:0x603228+0x140*2] else 1)" "$CAM_APK" 2>/dev/null; then
+            if python3 -c "import sys,zipfile; d=zipfile.ZipFile(sys.argv[1]).read('classes2.dex'); sys.exit(0 if bytes.fromhex('390c07003482050001dc281b') in d[0x603228+0x120*2:0x603228+0x145*2] else 1)" "$CAM_APK" 2>/dev/null; then
                 NEED_CAM_PATCH=0
             fi
         fi

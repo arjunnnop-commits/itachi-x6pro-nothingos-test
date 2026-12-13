@@ -19,11 +19,44 @@
     <dimen name="rounded_corner_radius_bottom">40dp</dimen>
     <dimen name="status_bar_height_portrait">36dp</dimen>
 
-    <!-- Display Color Modes -->
+    <!-- Auto-Brightness Curve & Debounce (POCO X6 Pro tcs3701_als) -->
+    <integer name="config_autoBrightnessBrighteningLightDebounce">800</integer>
+    <integer name="config_autoBrightnessDarkeningLightDebounce">2000</integer>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>1</item>
+        <item>4</item>
+        <item>10</item>
+        <item>20</item>
+        <item>40</item>
+        <item>80</item>
+        <item>150</item>
+        <item>300</item>
+        <item>600</item>
+        <item>1200</item>
+        <item>2500</item>
+        <item>5000</item>
+        <item>10000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>12</item>
+        <item>20</item>
+        <item>32</item>
+        <item>48</item>
+        <item>68</item>
+        <item>92</item>
+        <item>118</item>
+        <item>146</item>
+        <item>174</item>
+        <item>200</item>
+        <item>224</item>
+        <item>240</item>
+        <item>250</item>
+        <item>255</item>
+    </integer-array>
+
+    <!-- Display Color Modes: 0=Standard (sRGB), 2=Alive (Native wide gamut) -->
     <integer-array name="config_availableColorModes">
         <item>0</item>
-        <item>1</item>
         <item>2</item>
-        <item>3</item>
     </integer-array>
 </resources>

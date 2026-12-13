@@ -398,7 +398,8 @@ for f in \
     "$SYSTEM_EXT/priv-app/MiuiCamera/MiuiCamera.apk" \
     "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" \
     "$SYS_ROOT/framework/services.jar" \
-    "$SYSTEM_EXT/overlay/ItachiX6ProFrameworkOverlay.apk"; do
+    "$SYSTEM_EXT/overlay/ItachiX6ProFrameworkOverlay.apk" \
+    "$SYSTEM_EXT/overlay/ItachiX6ProSystemUIOverlay.apk"; do
     [[ -f "$f" ]] && chmod 0644 "$f"
 done
 

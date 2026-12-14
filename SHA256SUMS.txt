@@ -1,11 +1,9 @@
 5c0a841bb046b899ee124fb09b5f6ec509910cb54e557b7d9d282af478941f08  ./odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
-9d3a481a98de50b03af091f0f0cbcc6f13ec4222d1eafab934c829d9e077691e  ./system/bin/cameraserver
 606f24a451ce9f29438356071911bd7fc8d94996a933d8d274d6f7ed6044098f  ./system/build.prop.append
 bf0ad381a22f7bd328faffb41f2812f6f8bb52ee6855c8f72dc8a47aa981ffbb  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc
 91fa3b543182ad116167134b838506aad9c3c6b9f0db4508f38af06b43aba9cb  ./system_ext/etc/init/system_ext.itachi.zram.rc
-759fef4ce45af6ec1ef51283b9a7bdbebd5f61f10f696e85611ac7a46960b9da  ./system_ext/etc/permissions/privapp-permissions-itachi-miuicamera.xml
-af84bef70f4181391926fb2d58e0c13c64190cf9b9cf57ab01386d66c7e09474  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
+6b82e74aa69eb68a875a7463cee7aad208ea70bba2e8fc76b5a41370d16a7bb0  ./system_ext/etc/selinux/itachi_system_ext_file_contexts
 2abf5a948e804af79245ffda07cd00c51074e2fa72ed880ce1f90e8505958e07  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk
 e0c7547e98870ea258d5d2b4b756aaad29ae0656598ce21594d85a8e66d95441  ./system_ext/overlay/ItachiX6ProFrameworkOverlay.apk.idsig
 3fc275c9a0c704020f7810d3e0559ba702c3c575efdd06c4fe5a6b78a9333ab5  ./system_ext/overlay/ItachiX6ProSettingsOverlay.apk
@@ -15,7 +13,7 @@ c012a082c5b51881ccafe1923fd4ce29ce32dc7021944c766ef4299c4b1d8584  ./system_ext/o
 1d79a623d3b4d3bedd5236c258c0d31878ba8a70e32b76bde45b6ba93a356c52  ./vendor/bin/hw/itachi-aod
 41a1a379418d6c324d30a37b88808c1bac66de637f8218c25bf451b9f24ed557  ./vendor/bin/hw/itachi-fod
 011f07e6d886a3a0160ee7f04d76bbb57818790e71398f6d6e65b1633473d044  ./vendor/bin/hw/itachi-vibrator
-ca04694441cdf2e5d9dc36048fcd83c9969bc234832bc1b572e379dcf08a4f18  ./vendor/build.prop.append
+6b229bca95f8153b295d68811eefcf7ee0b4987de2952c7369aea52b0aa2450e  ./vendor/build.prop.append
 1cad41260aa0f3809cf11963641ec3bb9f500f5da8a46ad3ed96b2901360cfb2  ./vendor/etc/audio_policy_configuration.xml
 aa4ee5a72fd70dd136e4dd50659acd63e62a6b3fcd8264a096408d143c2a9097  ./vendor/etc/init/vendor.itachi.aod.rc
 fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/init/vendor.itachi.face.rc

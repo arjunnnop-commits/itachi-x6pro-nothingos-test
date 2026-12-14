@@ -138,25 +138,20 @@ dex2[o_base + 0x0090 * 2 : o_base + 0x0092 * 2] = bytes.fromhex("390e8100")
 dex2[o_base + 0x0111 * 2 : o_base + 0x0145 * 2] = orig_0126_0139 + bytes.fromhex(
     # If pixels are already portrait (v2 < v8, watermarked), force v12 = 0 (no EXIF rotation).
     # Else if v12 != 0, keep v12.
-    # Else read v38 (Ln4/b)->d (LS9/q)->r (LS9/r): if r0 != null (landscape watermark), v12 = 0;
-    # else v12 = LS9/r->y (mJpegRotation). Never swap W/H.
-    "34820400"      # 0125: if-lt v2, v8 -> 0129
+    # Else read v38 (Ln4/b)->d (LS9/q)->r (LS9/r)->y (mJpegRotation). Never swap W/H.
+    "35820400"      # 0125: if-ge v2, v8 -> 0129 (skip zeroing when width >= height)
     "120c"          # 0127: const/4 v12, 0
     "281d"          # 0128: goto 0145
     "380c0300"      # 0129: if-eqz v12 -> 012c
     "281a"          # 012b: goto 0145
-    "020d2600"      # 012c: move/from16 v13, v38
+    "080d2600"      # 012c: move-object/from16 v13, v38
     "54ddaba3"      # 012e: iget-object v13, v13, Ln4/b;->d (0xa3ab)
     "380d1500"      # 0130: if-eqz v13 -> 0145
     "54dde30e"      # 0132: iget-object v13, v13, LS9/q;->r (0x0ee3)
     "380d1100"      # 0134: if-eqz v13 -> 0145
-    "54dc2e0f"      # 0136: iget-object v12, v13, LS9/r;->r0 (0x0f2e)
-    "380c0400"      # 0138: if-eqz v12 -> 013c
-    "120c"          # 013a: const/4 v12, 0
-    "280a"          # 013b: goto 0145
-    "52dc360f"      # 013c: iget v12, v13, LS9/r;->y (0x0f36)
-    "2807"          # 013e: goto 0145
-    + "0000" * 6    # 013f..0144: nop slide
+    "52dc360f"      # 0136: iget v12, v13, LS9/r;->y (0x0f36)
+    "280d"          # 0138: goto 0145
+    + "0000" * 12   # 0139..0144: nop slide
 )
 # Always update thumbnail in Ln4/o;.i
 assert dex2[o_base + 0x0276 * 2 : o_base + 0x0278 * 2].hex() == "39040a00", "Ln4/o +0276 mismatch"
@@ -167,10 +162,7 @@ x3_base = 0x64CDA4 + 16
 assert dex2[x3_base : x3_base + 4].hex() == "12041206", f"Lx3/c;->b mismatch: {dex2[x3_base:x3_base+4].hex()}"
 dex2[x3_base : x3_base + 2] = bytes.fromhex("0e00")
 
-# 4d. classes2.dex: Ln4/A;-><init> (0x606778): nop parallel flag so photos save directly (is_pending=0)
-p_base = 0x606778 + 16 + 0x0015 * 2
-assert dex2[p_base : p_base + 4].hex() == "5c0b52a3", f"Ln4/A;-><init> mismatch: {dex2[p_base:p_base+4].hex()}"
-dex2[p_base : p_base + 4] = bytes.fromhex("00000000")
+# 4d. Keep Ln4/A;-><init> parallel flag stock so PreviewSaveRequest + ParallelSaveRequest share one MediaStore row (no ~2.jpg duplicates).
 
 # 4b. classes2.dex: Lb6/c;->z0() (isSupportedQcfa) - return true for front camera (b == 1)
 # so Lx3/n;->o() doubles 2304x1728 -> 4608x3456 (16MP selfie via doFrontY2YScale).
@@ -182,6 +174,39 @@ dex2[z0_base + 0x0E * 2 : z0_base + 0x10 * 2] = bytes.fromhex("38011600")
 dex2[z0_base + 0x23 * 2 : z0_base + 0x24 * 2] = bytes.fromhex("2806")
 dex2[z0_base + 0x24 * 2 : z0_base + 0x30 * 2] = bytes.fromhex("5231d82412103201050062007a872803620079875b307524")
 
+# 4e. classes2.dex: Lb6/G0;->handleQuickViewImageIfNeed (0x2abd84): never disable QuickView on flash capture
+qv_off = 0x2ABD84 + 16 + 0x005F * 2
+assert dex2[qv_off : qv_off + 4].hex() == "38001b00", f"Lb6/G0;->handleQuickViewImageIfNeed mismatch: {dex2[qv_off:qv_off+4].hex()}"
+dex2[qv_off : qv_off + 4] = bytes.fromhex("281b0000")
+
+# 4f. classes2.dex: Camera2Module;->initPreviewDecoders (0x3a9f0c): return 0 for Front Portrait (0x9003)
+# so PreviewImageReader is not attached to S_AiBokeh PostTPI (which never returns extra outYUV buffers, stalling at max_buffers=12).
+ipd_off = 0x3A9F0C
+ipd_regs, ipd_ins, ipd_outs, ipd_tries, ipd_dbg, ipd_sz = struct.unpack_from("<HHHHII", dex2, ipd_off)
+assert ipd_tries == 0 and ipd_sz == 57, f"initPreviewDecoders header mismatch: tries={ipd_tries} sz={ipd_sz}"
+ipd_base = ipd_off + 16
+ipd_orig = bytes(dex2[ipd_base : ipd_base + ipd_sz * 2])
+assert ipd_orig[0:4].hex() == "2200000e", f"initPreviewDecoders start mismatch: {ipd_orig[0:4].hex()}"
+ipd_prefix = bytes.fromhex(
+    "5250c635"      # 0000: iget v0, v5, BaseModule;->mOperatingMode:I
+    "140103900000"  # 0002: const v1, 0x9003
+    "33100400"      # 0005: if-ne v0, v1 -> 0009
+    "1200"          # 0007: const/4 v0, 0
+    "0f00"          # 0008: return v0
+)
+dex2[ipd_base : ipd_base + ipd_sz * 2] = (
+    ipd_prefix
+    + ipd_orig[0x00 * 2 : 0x12 * 2]
+    + ipd_orig[0x19 * 2 : 0x1C * 2]
+    + ipd_orig[0x21 * 2 : 0x39 * 2]
+    + (b"\x00\x00" * 3)
+)
+
+# 4g. classes2.dex: Lb6/X;->m1 (0x29f61c): bypass switchToOffline (unsupported on Camera 1; throws uncaught IllegalArgumentException)
+m1_off = 0x29F61C + 16 + 0x0014 * 2
+assert dex2[m1_off : m1_off + 4].hex() == "380ac700", f"Lb6/X;->m1 mismatch: {dex2[m1_off:m1_off+4].hex()}"
+dex2[m1_off : m1_off + 4] = bytes.fromhex("2900c700")
+
 fix_dex_checksum(dex2)
 
 # 5. classes5.dex: OfflineImageData.isDataReady()
@@ -191,7 +216,7 @@ assert dex5[oid_base + 0x06E * 2] == 0x38, f"Unexpected +06e: {hex(dex5[oid_base
 dex5[oid_base + 0x05F * 2 : oid_base + 0x061 * 2] = b"\x00\x00\x00\x00"
 dex5[oid_base + 0x06E * 2 : oid_base + 0x070 * 2] = b"\x00\x00\x00\x00"
 
-# 7. classes5.dex: Redirect MizoneReprocessorUtil & ReprocessorFactory ISP_INTERFACE -> SoftwareCodecReprocessor
+# 7. classes5.dex: Redirect MizoneReprocessorUtil & ReprocessorFactory ISP_INTERFACE -> SoftwareCodecReprocesso
 miz_get = 0x11D9C4 + 16
 assert dex5[miz_get : miz_get + 4].hex() == "62008b6b", f"Unexpected Mizone getReprocessor: {dex5[miz_get:miz_get+4].hex()}"
 dex5[miz_get + 2 : miz_get + 4] = bytes.fromhex("be6b")

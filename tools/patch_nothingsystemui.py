@@ -106,7 +106,8 @@ def is_patched(apk_path: str) -> bool:
         w16 = struct.unpack_from(f"<{s16}H", b16, c16 + 16)
         w12 = struct.unpack_from(f"<{s12}H", b12, c12 + 16)
         return (
-            (w16[0x29], w16[0x2A]) == (0x0000, 0x0000)
+            (w16[0x0C], w16[0x0D]) == (0x1B28, 0x0000)
+            and (w16[0x29], w16[0x2A]) == (0x0000, 0x0000)
             and (w16[0x6C], w16[0x6D]) == (0x0D28, 0x0000)
             and (w12[0x55], w12[0x56]) == (0x0328, 0x0000)
         )
@@ -125,12 +126,16 @@ def patch_apk(in_apk: str, out_apk: str) -> None:
                 if r:
                     coff, sz = r
                     w = list(struct.unpack_from(f"<{sz}H", b, coff + 16))
+                    assert (w[0x0C], w[0x0D]) == (0x0039, 0x001B), f"Unexpected 0x0c: {w[0x0c]:04x} {w[0x0d]:04x}"
                     assert (w[0x29], w[0x2A]) == (0x0333, 0x0029), f"Unexpected 0x29: {w[0x29]:04x} {w[0x2a]:04x}"
                     assert (w[0x6C], w[0x6D]) == (0x0338, 0x000D), f"Unexpected 0x6c: {w[0x6c]:04x} {w[0x6d]:04x}"
+                    # 0x0c: if-nez v0 -> 0x27 becomes goto 0x27 so AOD-OFF black-screen single tap
+                    # ALWAYS draws the FOD icon ("tap to show") instead of waking full lockscreen.
+                    struct.pack_into("<HH", b, coff + 16 + 0x0C * 2, 0x1B28, 0x0000)
                     struct.pack_into("<HH", b, coff + 16 + 0x29 * 2, 0x0000, 0x0000)
                     struct.pack_into("<HH", b, coff + 16 + 0x6C * 2, 0x0D28, 0x0000)
                     changed = True
-                    print(f"  Patched {n} DozeTriggersEx->handleSingleTapEvent @ 0x29 & 0x6c")
+                    print(f"  Patched {n} DozeTriggersEx->handleSingleTapEvent @ 0x0c, 0x29 & 0x6c")
             if b"Lcom/android/systemui/doze/DozeMachine$State;" in b:
                 r = find_method_code(bytes(b), "Lcom/android/systemui/doze/DozeMachine$State;", "screenState")
                 if r:

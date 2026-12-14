@@ -7,9 +7,8 @@ service vendor.itachi.vibrator /vendor/bin/hw/itachi-vibrator
     user root
     group system
     seclabel u:r:itachi_hal:s0
-    oneshot
 
-on boot
+on early-boot
     chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate
     chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/activate_mode
     chown system system /sys/bus/i2c/drivers/awinic_haptic/0-005a/duration

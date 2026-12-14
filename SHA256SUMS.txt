@@ -1,5 +1,5 @@
-5c0a841bb046b899ee124fb09b5f6ec509910cb54e557b7d9d282af478941f08  ./odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
-606f24a451ce9f29438356071911bd7fc8d94996a933d8d274d6f7ed6044098f  ./system/build.prop.append
+6ca5416f1662e6552f2c1ca4b6d37702d537207f178f2bcea57ba5f49277c807  ./odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
+41d50d6c5829bac5ac2c011d1362f823e0806ccf4994418da6de72a08b25cf7f  ./system/build.prop.append
 bf0ad381a22f7bd328faffb41f2812f6f8bb52ee6855c8f72dc8a47aa981ffbb  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc
 91fa3b543182ad116167134b838506aad9c3c6b9f0db4508f38af06b43aba9cb  ./system_ext/etc/init/system_ext.itachi.zram.rc
@@ -15,11 +15,12 @@ c012a082c5b51881ccafe1923fd4ce29ce32dc7021944c766ef4299c4b1d8584  ./system_ext/o
 011f07e6d886a3a0160ee7f04d76bbb57818790e71398f6d6e65b1633473d044  ./vendor/bin/hw/itachi-vibrator
 6b229bca95f8153b295d68811eefcf7ee0b4987de2952c7369aea52b0aa2450e  ./vendor/build.prop.append
 1cad41260aa0f3809cf11963641ec3bb9f500f5da8a46ad3ed96b2901360cfb2  ./vendor/etc/audio_policy_configuration.xml
+1cad41260aa0f3809cf11963641ec3bb9f500f5da8a46ad3ed96b2901360cfb2  ./vendor/etc/audio_policy_configuration_a2dp_offload_disabled.xml
 aa4ee5a72fd70dd136e4dd50659acd63e62a6b3fcd8264a096408d143c2a9097  ./vendor/etc/init/vendor.itachi.aod.rc
 fc2476c5698f1b0ee93dead33e4202efc6f01df1e6d74dd50bfd1244b54f2ca0  ./vendor/etc/init/vendor.itachi.face.rc
 a30c49d7e40f34dd39a8f47fa84ad95fa504fc9a3f5ace8c79260dfab776d4f7  ./vendor/etc/init/vendor.itachi.fod.rc
 96e6b07986109837b9205498b60b65705f34661e278274e3c1826d6eeeafb804  ./vendor/etc/init/vendor.itachi.fp.rc
-2bd3a68ac8fd2de70dfc29f1acd195d1600d7cd002b5778c4a239a75e2db954d  ./vendor/etc/init/vendor.itachi.vibrator.rc
+2faf4796ce065de4a1603193e981f83ea7d5df119ba71275995156e527581b03  ./vendor/etc/init/vendor.itachi.vibrator.rc
 58d16b46c64cbbd48d3ed90324b4fefdb4cd7d91d6e5a6d3ac0a5e80ce1609b2  ./vendor/etc/itachi.lic
 44aa04e6a3fe674bf22e1e87fee602ca4d42e701740bf96f0101fe6c3b2abe09  ./vendor/etc/r_submix_audio_policy_configuration_xm.xml
 8a28a3d5389e940a08baa3111d861417646de0dce46abc817014f92c722dcdc7  ./vendor/etc/richtapresources/NT_OnOff_button.he
@@ -40,7 +41,7 @@ fbf6056b35236f998d16978a6994ccb2463767fb5a1d3560e944de7bbf6ce6aa  ./vendor/etc/r
 1c22da7e47365cea9066d90f86c190c1149b7bffb96a36371ce1ae55e34f3dd9  ./vendor/etc/richtapresources/texture_tick.he
 d7e7dd9e15032da671ae99e0bdce80817ae1de6404b28eccf8c5413df84cc539  ./vendor/etc/richtapresources/thud.he
 fb8c5a57b6499410911fd154bd0512acecd371a0f4b4c6ee2302176a18adac23  ./vendor/etc/richtapresources/tick.he
-38f1fde77954ae58e9379feb63585c7885b6a9b362d7ad2f39f9d51a6c25d73a  ./vendor/etc/selinux/itachi.cil
+23c55e52f1790e7d7d795e6d69b3ebff71405c62940bd6e89dd1e86a968049da  ./vendor/etc/selinux/itachi.cil
 2fc35bf50082cc107b1555cc5247de6bbbcc474d14eecae00bf53e907982c032  ./vendor/etc/selinux/itachi_file_contexts
 2f35ee74fbe23955cddbbee1af6a3ceefc3875aed770e37c4fcee375a30d1c68  ./vendor/etc/selinux/itachi_property_contexts
 635327368692ce600407ed3956d8c5fb2c84eecd48b549f307b6db3fe30288ce  ./vendor/etc/selinux/itachi_service_contexts

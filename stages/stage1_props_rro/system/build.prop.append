@@ -37,3 +37,27 @@ ro.vendor.display.panel.type=1.5K_120Hz_AMOLED
 # Disable BT A2DP / LE Audio hardware offload so MediaTek audio HAL routes to BT earbuds
 persist.bluetooth.a2dp_offload.disabled=true
 persist.bluetooth.leaudio_offload.disabled=true
+
+# Disable ARM64 MTE (Memory Tagging Extension)
+ro.arm64.memtag.bootctl_supported=0
+arm64.memtag.bootctl=none
+persist.arm64.memtag.default=off
+persist.arm64.memtag.system_server=off
+persist.device_config.runtime_native_boot.bootloader_override=force_off
+persist.vendor.mte_launcher.enable_mte=false
+
+# Enable VoLTE, VoWiFi (WFC), and ViLTE IMS overrides
+persist.dbg.ims_volte_enable=1
+persist.dbg.volte_avail_ovr=1
+persist.dbg.vt_avail_ovr=1
+persist.dbg.wfc_avail_ovr=1
+persist.radio.rat_on=combine
+persist.radio.data_ltd_sys_ind=1
+persist.radio.data_con_rprt=1
+persist.radio.calls.on.ims=1
+persist.vendor.ims_support=1
+persist.vendor.volte_support=1
+persist.vendor.mtk.volte.enable=1
+persist.vendor.mtk.wfc.enable=1
+persist.vendor.mtk_wfc_support=1
+persist.vendor.wfc.sys_wfc_support=1

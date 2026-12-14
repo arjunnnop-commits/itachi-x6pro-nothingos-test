@@ -111,3 +111,8 @@
 ; ============================================================
 (allow mmd_setup sysfs_loop (dir (add_name remove_name write search)))
 (allow mmd_setup sysfs_loop (file (create open read write getattr)))
+
+; ============================================================
+; NOTHING GALLERY (priv_app mediapipe reading vendor_default_prop)
+; ============================================================
+(allow priv_app vendor_default_prop (file (read open getattr map)))

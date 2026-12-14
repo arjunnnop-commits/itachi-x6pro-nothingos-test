@@ -214,19 +214,22 @@ dex5[scr_sub : scr_sub + 56] = bytes.fromhex(
     "6e202d0e17000c037100a30d00000c026e20a60d12006e100d0e07000c0138010d0007307220030e0100"
     + "0000" * 7
 )
-# 9. classes4.dex: Lt9/e;->e (encodeEarlyImageToJpeg, 0x196858): flip NV21 -> NV12 U/V swap
-e_base = 0x196858 + 16 + 0x0021 * 2
-assert dex4[e_base : e_base + 4].hex() == "38020400", f"Lt9/e;->e mismatch: {dex4[e_base:e_base+4].hex()}"
-dex4[e_base : e_base + 4] = bytes.fromhex("39020400")
+# 9. classes4.dex: Per-camera NV21/NV12 in Lt9/e;->j() + nop F4() override in Lt9/e;->e()
+# On duchamp: Front (cam 1) needs v2=2 (NV21), Rear (cam 0) needs v2=1 (NV12).
+e_base = 0x196858 + 16 + 0x0020 * 2
+assert dex4[e_base : e_base + 6].hex() == "014238020400", f"Lt9/e;->e mismatch: {dex4[e_base:e_base+6].hex()}"
+dex4[e_base : e_base + 2] = bytes.fromhex("0000")
+j_base = 0x1967F4 + 16
+assert dex4[j_base : j_base + 4].hex() == "630063e9", f"Lt9/e;->j mismatch: {dex4[j_base:j_base+4].hex()}"
+dex4[j_base : j_base + 82] = bytes.fromhex(
+    "71004e0e0000"  # invoke-static {}, Lb0/a;->f()Lg0/s;
+    "0c00"          # move-result-object v0
+    "6e10a31c0000"  # invoke-virtual {v0}, Lg0/s;->K()Z (isFrontCamera)
+    "0a00"          # move-result v0
+    "0f00"          # return v0 (1=Front->v2=2, 0=Rear->v2=1)
+    + "0000" * 32
+)
 fix_dex_checksum(dex4)
-
-# 10. classes5.dex: SoftwareCodecReprocessor->doCompress (0x1152e4): planes[1] + 1-byte NV12->NV21 shift
-scr_uv = 0x1152E4 + 16 + 0x0093 * 2
-assert dex5[scr_uv : scr_uv + 2].hex() == "1228", f"doCompress 0093 mismatch: {dex5[scr_uv:scr_uv+2].hex()}"
-dex5[scr_uv : scr_uv + 2] = bytes.fromhex("1218")
-scr_sh = 0x1152E4 + 16 + 0x00C1 * 2
-assert dex5[scr_sh : scr_sh + 20].hex() == "6e10913409006e107a3404000a0a6e408834c4a6"
-dex5[scr_sh : scr_sh + 20] = bytes.fromhex("6e107a3404000a0a6e408834c4a6d80303ff0000")
 fix_dex_checksum(dex5)
 
 with zipfile.ZipFile(src_apk, "r") as zin, zipfile.ZipFile(out_apk, "w") as zout:

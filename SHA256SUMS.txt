@@ -1,4 +1,5 @@
 5c0a841bb046b899ee124fb09b5f6ec509910cb54e557b7d9d282af478941f08  ./odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
+9d3a481a98de50b03af091f0f0cbcc6f13ec4222d1eafab934c829d9e077691e  ./system/bin/cameraserver
 606f24a451ce9f29438356071911bd7fc8d94996a933d8d274d6f7ed6044098f  ./system/build.prop.append
 bf0ad381a22f7bd328faffb41f2812f6f8bb52ee6855c8f72dc8a47aa981ffbb  ./system_ext/bin/itachi-sensors
 8a41ef40ebfa663bf4c6f8a864f3d23c246b8e434655b4fef850de6643196d3b  ./system_ext/etc/init/system_ext.itachi.sensors.rc

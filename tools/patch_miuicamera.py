@@ -128,25 +128,34 @@ orig_0126_0139 = bytes(dex2[o_base + 0x0126 * 2 : o_base + 0x013A * 2])
 dex2[o_base + 0x007F * 2 : o_base + 0x0081 * 2] = bytes.fromhex("390a9200")
 dex2[o_base + 0x0090 * 2 : o_base + 0x0092 * 2] = bytes.fromhex("390e8100")
 dex2[o_base + 0x0111 * 2 : o_base + 0x0145 * 2] = orig_0126_0139 + bytes.fromhex(
-    "390c0700"      # if-nez v12, +7
-    "34820500"      # if-lt v2, v8, +5 (already upright portrait e.g. watermarked)
-    "01dc"          # move v12, v13
-    "281b"          # goto 0145
-    "b0cd"          # add-int/2addr v13, v12
-    "d4ddb400"      # rem-int/lit16 v13, v13, #180
-    "380d0700"      # if-eqz v13, +7
-    "02250800"      # move/from16 v37, v8
-    "0128"          # move v8, v2
-    "02022500"      # move/from16 v2, v37
-    + "0000" * 16   # nop slide
+    # If pixels are already portrait (v2 < v8, e.g. 3472x5132 watermarked), force v12 = 0
+    # and skip the dimension swap so Ln4/d;->j writes EXIF Orientation=1 and MediaStore gets 0.
+    # If v2 >= v8 (e.g. 4624x3472 unrotated), keep v12 and swap v2/v8 when v13%180 != 0.
+    "34820400"      # 0125: if-lt v2, v8 -> 0129
+    "120c"          # 0127: const/4 v12, 0
+    "281d"          # 0128: goto 0145
+    "380c0600"      # 0129: if-eqz v12 -> 012f
+    "34280400"      # 012b: if-lt v8, v2 -> 012f
+    "01dc"          # 012d: move v12, v13
+    "2817"          # 012e: goto 0145
+    "d4ddb400"      # 012f: rem-int/lit16 v13, v13, #180
+    "380d1400"      # 0131: if-eqz v13 -> 0145
+    "02250800"      # 0133: move/from16 v37, v8
+    "0128"          # 0135: move v8, v2
+    "02022500"      # 0136: move/from16 v2, v37
+    + "0000" * 13   # 0138..0144: nop slide
 )
 
-# 10. classes2.dex: LF5/d;->a (processCvWatermark EXIF builder)
-# processCvWatermark already rotates pixels upright before YUV->JPEG compression, so do not
-# stamp mOrientation (Lma/a;.i) into EXIF Orientation (Ln4/d$a;.r); force 0 (normal upright).
-wm_exif_off = 0x1E592C + 16 + 0x007E
-assert dex2[wm_exif_off : wm_exif_off + 4].hex() == "5285808a", f"LF5/d->a +007e mismatch: {dex2[wm_exif_off:wm_exif_off+4].hex()}"
-dex2[wm_exif_off : wm_exif_off + 4] = bytes.fromhex("12050000")
+# 4b. classes2.dex: Lb6/c;->z0() (isSupportedQcfa) - return true for front camera (b == 1)
+# so Lx3/n;->o() doubles 2304x1728 -> 4608x3456 (16MP selfie via doFrontY2YScale).
+z0_base = 0x27D370 + 16
+assert dex2[z0_base + 0x0E * 2 : z0_base + 0x10 * 2].hex() == "38011e00", "Lb6/c;->z0 0x0e mismatch"
+assert dex2[z0_base + 0x23 * 2 : z0_base + 0x24 * 2].hex() == "2802", "Lb6/c;->z0 0x23 mismatch"
+assert dex2[z0_base + 0x24 * 2 : z0_base + 0x30 * 2].hex() == "1201711046cf01000c005b3075242805620079875b307524", "Lb6/c;->z0 0x24..0x30 mismatch"
+dex2[z0_base + 0x0E * 2 : z0_base + 0x10 * 2] = bytes.fromhex("38011600")
+dex2[z0_base + 0x23 * 2 : z0_base + 0x24 * 2] = bytes.fromhex("2806")
+dex2[z0_base + 0x24 * 2 : z0_base + 0x30 * 2] = bytes.fromhex("5231d82412103201050062007a872803620079875b307524")
+
 fix_dex_checksum(dex2)
 
 # 5. classes5.dex: OfflineImageData.isDataReady()

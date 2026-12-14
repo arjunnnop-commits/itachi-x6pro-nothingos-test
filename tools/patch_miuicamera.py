@@ -39,8 +39,16 @@ def fix_dex_checksum(dex: bytearray) -> None:
 
 
 with zipfile.ZipFile(src_apk, "r") as zin:
+    dex1 = bytearray(zin.read("classes.dex"))
     dex2 = bytearray(zin.read("classes2.dex"))
+    dex4 = bytearray(zin.read("classes4.dex"))
     dex5 = bytearray(zin.read("classes5.dex"))
+
+# 0. classes.dex: LC/J2;->d (0x1e8db4): return false (0 = valid) to bypass Gallery URI validation
+j2_base = 0x1E8DB4 + 16
+assert dex1[j2_base : j2_base + 4].hex() == "12101a01", f"LC/J2;->d mismatch: {dex1[j2_base:j2_base+4].hex()}"
+dex1[j2_base : j2_base + 6] = bytes.fromhex("12000f000000")
+fix_dex_checksum(dex1)
 
 # 1. classes2.dex: Lw7/c.<clinit> -> ro.product.mod_device ("duchamp") gate-free
 base = 0x64AC80 + 16
@@ -128,23 +136,41 @@ orig_0126_0139 = bytes(dex2[o_base + 0x0126 * 2 : o_base + 0x013A * 2])
 dex2[o_base + 0x007F * 2 : o_base + 0x0081 * 2] = bytes.fromhex("390a9200")
 dex2[o_base + 0x0090 * 2 : o_base + 0x0092 * 2] = bytes.fromhex("390e8100")
 dex2[o_base + 0x0111 * 2 : o_base + 0x0145 * 2] = orig_0126_0139 + bytes.fromhex(
-    # If pixels are already portrait (v2 < v8, e.g. 3472x5132 watermarked), force v12 = 0
-    # and skip the dimension swap so Ln4/d;->j writes EXIF Orientation=1 and MediaStore gets 0.
-    # If v2 >= v8 (e.g. 4624x3472 unrotated), keep v12 and swap v2/v8 when v13%180 != 0.
+    # If pixels are already portrait (v2 < v8, watermarked), force v12 = 0 (no EXIF rotation).
+    # Else if v12 != 0, keep v12.
+    # Else read v38 (Ln4/b)->d (LS9/q)->r (LS9/r): if r0 != null (landscape watermark), v12 = 0;
+    # else v12 = LS9/r->y (mJpegRotation). Never swap W/H.
     "34820400"      # 0125: if-lt v2, v8 -> 0129
     "120c"          # 0127: const/4 v12, 0
     "281d"          # 0128: goto 0145
-    "380c0600"      # 0129: if-eqz v12 -> 012f
-    "34280400"      # 012b: if-lt v8, v2 -> 012f
-    "01dc"          # 012d: move v12, v13
-    "2817"          # 012e: goto 0145
-    "d4ddb400"      # 012f: rem-int/lit16 v13, v13, #180
-    "380d1400"      # 0131: if-eqz v13 -> 0145
-    "02250800"      # 0133: move/from16 v37, v8
-    "0128"          # 0135: move v8, v2
-    "02022500"      # 0136: move/from16 v2, v37
-    + "0000" * 13   # 0138..0144: nop slide
+    "380c0300"      # 0129: if-eqz v12 -> 012c
+    "281a"          # 012b: goto 0145
+    "020d2600"      # 012c: move/from16 v13, v38
+    "54ddaba3"      # 012e: iget-object v13, v13, Ln4/b;->d (0xa3ab)
+    "380d1500"      # 0130: if-eqz v13 -> 0145
+    "54dde30e"      # 0132: iget-object v13, v13, LS9/q;->r (0x0ee3)
+    "380d1100"      # 0134: if-eqz v13 -> 0145
+    "54dc2e0f"      # 0136: iget-object v12, v13, LS9/r;->r0 (0x0f2e)
+    "380c0400"      # 0138: if-eqz v12 -> 013c
+    "120c"          # 013a: const/4 v12, 0
+    "280a"          # 013b: goto 0145
+    "52dc360f"      # 013c: iget v12, v13, LS9/r;->y (0x0f36)
+    "2807"          # 013e: goto 0145
+    + "0000" * 6    # 013f..0144: nop slide
 )
+# Always update thumbnail in Ln4/o;.i
+assert dex2[o_base + 0x0276 * 2 : o_base + 0x0278 * 2].hex() == "39040a00", "Ln4/o +0276 mismatch"
+dex2[o_base + 0x0276 * 2 : o_base + 0x0278 * 2] = bytes.fromhex("00000000")
+
+# 4c. classes2.dex: Lx3/c;->b() (0x64cda4): disable broken BGRA preview thumbnail (return-void)
+x3_base = 0x64CDA4 + 16
+assert dex2[x3_base : x3_base + 4].hex() == "12041206", f"Lx3/c;->b mismatch: {dex2[x3_base:x3_base+4].hex()}"
+dex2[x3_base : x3_base + 2] = bytes.fromhex("0e00")
+
+# 4d. classes2.dex: Ln4/A;-><init> (0x606778): nop parallel flag so photos save directly (is_pending=0)
+p_base = 0x606778 + 16 + 0x0015 * 2
+assert dex2[p_base : p_base + 4].hex() == "5c0b52a3", f"Ln4/A;-><init> mismatch: {dex2[p_base:p_base+4].hex()}"
+dex2[p_base : p_base + 4] = bytes.fromhex("00000000")
 
 # 4b. classes2.dex: Lb6/c;->z0() (isSupportedQcfa) - return true for front camera (b == 1)
 # so Lx3/n;->o() doubles 2304x1728 -> 4608x3456 (16MP selfie via doFrontY2YScale).
@@ -188,14 +214,31 @@ dex5[scr_sub : scr_sub + 56] = bytes.fromhex(
     "6e202d0e17000c037100a30d00000c026e20a60d12006e100d0e07000c0138010d0007307220030e0100"
     + "0000" * 7
 )
+# 9. classes4.dex: Lt9/e;->e (encodeEarlyImageToJpeg, 0x196858): flip NV21 -> NV12 U/V swap
+e_base = 0x196858 + 16 + 0x0021 * 2
+assert dex4[e_base : e_base + 4].hex() == "38020400", f"Lt9/e;->e mismatch: {dex4[e_base:e_base+4].hex()}"
+dex4[e_base : e_base + 4] = bytes.fromhex("39020400")
+fix_dex_checksum(dex4)
+
+# 10. classes5.dex: SoftwareCodecReprocessor->doCompress (0x1152e4): planes[1] + 1-byte NV12->NV21 shift
+scr_uv = 0x1152E4 + 16 + 0x0093 * 2
+assert dex5[scr_uv : scr_uv + 2].hex() == "1228", f"doCompress 0093 mismatch: {dex5[scr_uv:scr_uv+2].hex()}"
+dex5[scr_uv : scr_uv + 2] = bytes.fromhex("1218")
+scr_sh = 0x1152E4 + 16 + 0x00C1 * 2
+assert dex5[scr_sh : scr_sh + 20].hex() == "6e10913409006e107a3404000a0a6e408834c4a6"
+dex5[scr_sh : scr_sh + 20] = bytes.fromhex("6e107a3404000a0a6e408834c4a6d80303ff0000")
 fix_dex_checksum(dex5)
 
 with zipfile.ZipFile(src_apk, "r") as zin, zipfile.ZipFile(out_apk, "w") as zout:
     for item in zin.infolist():
         if item.filename.startswith("META-INF/"):
             continue
-        if item.filename == "classes2.dex":
+        if item.filename == "classes.dex":
+            data = bytes(dex1)
+        elif item.filename == "classes2.dex":
             data = bytes(dex2)
+        elif item.filename == "classes4.dex":
+            data = bytes(dex4)
         elif item.filename == "classes5.dex":
             data = bytes(dex5)
         else:

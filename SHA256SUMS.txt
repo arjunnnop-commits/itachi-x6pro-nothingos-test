@@ -1,5 +1,5 @@
 6ca5416f1662e6552f2c1ca4b6d37702d537207f178f2bcea57ba5f49277c807  rom/odm/etc/vintf/manifest/vendor.xiaomi.hardware.vibratorfeature.service.xml
-0cb01526d429e374130728da2ee89b4d3a0ec483042baef7163551949f8734d2  rom/system/build.prop.append
+749f68e61ee5b21c32cdb6555595cfd009a204c9eb686a64d878aa9217e93155  rom/system/build.prop.append
 f899c89b998a10b386994aa773f2f87cb59aa76fcab2e1e852f19c6f6259d86a  rom/system_ext/bin/itachi-charging
 bf0ad381a22f7bd328faffb41f2812f6f8bb52ee6855c8f72dc8a47aa981ffbb  rom/system_ext/bin/itachi-sensors
 622f1787a6b9bc73fe7d6a4f4b9d3a6f8996c64dd14b007c48f6973391f513aa  rom/system_ext/etc/init/system_ext.itachi.charging.rc

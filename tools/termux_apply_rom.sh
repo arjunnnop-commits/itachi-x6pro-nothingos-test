@@ -4,6 +4,7 @@
 # Author: @yooitachiijod
 # License: Apache-2.0
 set -euo pipefail
+umask 0022
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -150,6 +151,7 @@ copy_tree_safe() {
     [[ -d "$src" ]] || return 0
     mkdir -p "$dst"
     cp -rf "$src/." "$dst/"
+    chmod -R a+rX "$dst"
 }
 
 echo "=== [2/4] Baking Selected Nothing OS 5.0 Stages ==="
@@ -364,8 +366,18 @@ for f in \
     "$SYSTEM_EXT/overlay/ItachiX6ProSystemUIOverlay.apk" \
     "$SYSTEM_EXT/overlay/ItachiX6ProSettingsOverlay.apk" \
     "$SYSTEM_EXT/overlay/config/config.xml" \
-    "$VENDOR/etc/displayconfig/display_id_4627039422300187648.xml"; do
+    "$VENDOR/etc/displayconfig/display_id_4627039422300187648.xml" \
+    "$SYS_ROOT/build.prop" \
+    "$SYSTEM_EXT/etc/build.prop" \
+    "$VENDOR/build.prop"; do
     [[ -f "$f" ]] && chmod 0644 "$f"
+done
+for d in \
+    "$SYSTEM_EXT/overlay/config" \
+    "$VENDOR/etc/displayconfig" \
+    "$VENDOR/etc/richtapresources" \
+    "$VENDOR/usr/keylayout"; do
+    [[ -d "$d" ]] && chmod 0755 "$d"
 done
 [[ -f "$SYSTEM_EXT/bin/itachi-charging" ]] && chmod 0755 "$SYSTEM_EXT/bin/itachi-charging"
 

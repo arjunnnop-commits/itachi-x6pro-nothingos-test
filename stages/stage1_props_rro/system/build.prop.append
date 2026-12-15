@@ -62,6 +62,12 @@ persist.vendor.mtk.wfc.enable=1
 persist.vendor.mtk_wfc_support=1
 persist.vendor.wfc.sys_wfc_support=1
 
+# Nothing OS device identity for Nothing Gallery & Nothing system apps
+ro.product.brand=Nothing
+ro.product.manufacturer=Nothing
+ro.product.system.brand=Nothing
+ro.product.system.manufacturer=Nothing
+
 # Smoothness, 120Hz SurfaceFlinger & Gaming Performance (Dimensity 8300-Ultra / Mali-G615)
 ro.hwui.use_vulkan=true
 debug.hwui.renderer=skiavk

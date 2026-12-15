@@ -170,8 +170,9 @@ def _emit_scoped_throw_block(
     out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
 
     # 2. v0.endsWith("ui") -> return_false (for com.android.systemui)
+    # invoke-virtual {v0, msg_reg}: low nibble = this (v0), high nibble = arg (msg_reg)
     _emit_const_string(out, msg_reg, s_ui)
-    out.extend([0x206E, m_ends, (msg_reg & 0xF) | (0 << 4)])
+    out.extend([0x206E, m_ends, 0 | ((msg_reg & 0xF) << 4)])
     out.append(0x000A | (msg_reg << 8))
     if_ui_pc = len(out)
     out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
@@ -247,12 +248,17 @@ def is_patched(jar_path: str) -> bool:
     coff, _, _, _, _, sz = dex.find_method_code("Lcom/android/server/pm/PackageManagerServiceUtils;", "verifySignatures")
     words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
     s_settings = dex.str_idx("com.android.settings")
+    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
     hits = sum(
         1 for pc, op in _walk_insns(words, sz)
         if (op == 0x1A and words[pc + 1] == s_settings)
         or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
     )
-    return hits >= 2
+    ends_ok = sum(
+        1 for pc, op in _walk_insns(words, sz)
+        if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) == 0 and ((words[pc + 2] >> 4) & 0xF) != 0
+    )
+    return hits >= 2 and ends_ok >= 2
 
 
 def patch_services_jar(in_jar: str, out_jar: str) -> None:
@@ -270,6 +276,27 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
     except KeyError:
         m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
     m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+
+    # In-place upgrade if previously patched with swapped endsWith(this, arg) registers
+    insns_pre = list(_walk_insns(words, sz))
+    swapped = [
+        pc for pc, op in insns_pre
+        if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) != 0 and ((words[pc + 2] >> 4) & 0xF) == 0
+    ]
+    if swapped:
+        for pc in swapped:
+            reg = words[pc + 2] & 0xF
+            struct.pack_into("<H", dex_bytes, coff + 16 + (pc + 2) * 2, (reg << 4))
+        fix_dex_checksum(dex_bytes)
+        print(f"Upgraded {dex_name} verifySignatures endsWith register order at {len(swapped)} site(s)")
+        with zipfile.ZipFile(in_jar, "r") as zin, zipfile.ZipFile(out_jar, "w") as zout:
+            for info in zin.infolist():
+                payload = bytes(dex_bytes) if info.filename == dex_name else zin.read(info.filename)
+                zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                zi.compress_type = info.compress_type
+                zi.external_attr = info.external_attr
+                zout.writestr(zi, payload)
+        return
     t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
     m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
     t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
@@ -316,7 +343,7 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
     fix_dex_checksum(dex_bytes)
     print(
         f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
-        f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings"
+        f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings & com.android.systemui"
     )
 
     with zipfile.ZipFile(in_jar, "r") as zin, zipfile.ZipFile(out_jar, "w") as zout:

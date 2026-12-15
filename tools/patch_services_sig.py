@@ -242,6 +242,135 @@ def _walk_insns(words: tuple, sz: int):
         pc += _DALVIK_W[op]
 
 
+def _locate_sig_perm_policy(jar_path: str):
+    TARGET_CLS = "Lcom/android/server/permission/access/permission/AppIdPermissionPolicy;"
+    with zipfile.ZipFile(jar_path, "r") as zin:
+        for name in zin.namelist():
+            if name.startswith("classes") and name.endswith(".dex"):
+                blob = zin.read(name)
+                if b"AppIdPermissionPolicy;" in blob and b"shouldGrantPermissionBySignature" in blob:
+                    return name, bytearray(blob)
+    return None, None
+
+
+def _is_sig_perm_patched(dex_bytes: bytes) -> bool:
+    dex = DexIndex(dex_bytes)
+    cls = "Lcom/android/server/permission/access/permission/AppIdPermissionPolicy;"
+    coff, _, _, _, _, sz = dex.find_method_code(cls, "shouldGrantPermissionBySignature")
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    s_sysui = dex.str_idx("com.android.systemui")
+    for pc, op in _walk_insns(words, sz):
+        if op == 0x1A and words[pc + 1] == s_sysui:
+            return True
+        if op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_sysui:
+            return True
+    return False
+
+
+def _patch_sig_perm_dex(dex_bytes: bytearray) -> bool:
+    """Patch AppIdPermissionPolicy.shouldGrantPermissionBySignature so re-signed
+    com.android.systemui and com.android.settings still receive platform signature
+    permissions on cold boot (prevents SystemUI SecurityException -> RescueParty)."""
+    if _is_sig_perm_patched(bytes(dex_bytes)):
+        return False
+    dex = DexIndex(bytes(dex_bytes))
+    cls = "Lcom/android/server/permission/access/permission/AppIdPermissionPolicy;"
+    coff, regs, ins, outs, tries, sz = dex.find_method_code(cls, "shouldGrantPermissionBySignature")
+    assert tries == 0 and regs >= 19 and ins == 4 and outs >= 2, (
+        f"Unexpected shouldGrantPermissionBySignature layout: regs={regs} ins={ins} outs={outs} tries={tries}"
+    )
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    insns = list(_walk_insns(words, sz))
+
+    s_sysui = dex.str_idx("com.android.systemui")
+    s_settings = dex.str_idx("com.android.settings")
+    s_sig_log = dex.str_idx("Signature permission ")
+    m_get_pkg = dex.method_idx("Lcom/android/server/pm/pkg/PackageState;", "getPackageName", "L")
+    m_are_eq = dex.method_idx("Lcom/android/server/permission/jarjar/kotlin/jvm/internal/Intrinsics;", "areEqual", "ZLL")
+    m_slog_w = dex.method_idx("Landroid/util/Slog;", "w", "ILL")
+    m_is_dbg = dex.method_idx("Landroid/os/Build;", "isDebuggable", "Z")
+
+    # Locate the early `return v7` (false) right after signature match check fails:
+    # pattern: if-nez v6, +3 ; return v7
+    fail_ret_pc = None
+    for idx, (pc, op) in enumerate(insns[:-1]):
+        if op == 0x39 and (words[pc] >> 8) == 6 and words[pc + 1] == 3:
+            npc, nop = insns[idx + 1]
+            if nop == 0x0F and (words[npc] >> 8) == 7:
+                fail_ret_pc = npc
+                break
+    assert fail_ret_pc is not None, "Could not locate signature-mismatch return v7 in shouldGrantPermissionBySignature"
+
+    # Locate the Slog.w("Signature permission ... not in signature permission allowlist") log block
+    # which runs from `sget-object` (after `if-nez v5, :return_true`) through `Slog.w(...)` just before `Build.isDebuggable()`
+    log_str_pc = None
+    for pc, op in insns:
+        if op == 0x1A and words[pc + 1] == s_sig_log:
+            log_str_pc = pc
+            break
+    assert log_str_pc is not None, "Could not locate Slog.w allowlist warning string"
+
+    is_dbg_pc = None
+    for pc, op in insns:
+        if pc > log_str_pc and op == 0x71 and words[pc + 1] == m_is_dbg:
+            is_dbg_pc = pc
+            break
+    assert is_dbg_pc is not None, "Could not locate Build.isDebuggable() after Slog.w"
+
+    # Find the `if-nez v5, :return_true` just before the Slog.w block
+    log_start_pc = None
+    ret_true_pc = None
+    for idx, (pc, op) in enumerate(insns):
+        if pc < log_str_pc and op == 0x39 and (words[pc] >> 8) == 5:
+            off = struct.unpack("<h", struct.pack("<H", words[pc + 1]))[0]
+            tgt = pc + off
+            if tgt > is_dbg_pc and (words[tgt] & 0xFF) == 0x0F and (words[tgt] >> 8) == 8:
+                log_start_pc = insns[idx + 1][0]
+                ret_true_pc = tgt
+    assert log_start_pc is not None and ret_true_pc is not None, "Could not locate Slog.w block bounds"
+
+    tramp_pc = log_start_pc + 1
+    jump_to_tramp = tramp_pc - fail_ret_pc
+    jump_over_log = is_dbg_pc - log_start_pc
+    assert -128 <= jump_to_tramp <= 127, f"Trampoline out of goto/8 range: {jump_to_tramp}"
+    assert -128 <= jump_over_log <= 127, f"Log skip out of goto/8 range: {jump_over_log}"
+
+    # Build trampoline at tramp_pc .. is_dbg_pc:
+    #   if (p2.getPackageName().equals("com.android.systemui") ||
+    #       p2.getPackageName().equals("com.android.settings")) goto ret_true_pc;
+    #   return v7;
+    out = [((jump_over_log & 0xFF) << 8) | 0x28]  # at log_start_pc: goto is_dbg_pc
+    out.extend([0x0178, m_get_pkg, 0x0012])       # invoke-interface/range {v18}, PackageState.getPackageName()
+    out.append(0x060C)                            # move-result-object v6
+    _emit_const_string(out, 9, s_sysui)           # const-string v9, "com.android.systemui"
+    out.extend([0x2071, m_are_eq, 0x0096])        # invoke-static {v6, v9}, Intrinsics.areEqual
+    out.append(0x090A)                            # move-result v9
+    if1_pc = log_start_pc + len(out)
+    out.extend([0x0939, (ret_true_pc - if1_pc) & 0xFFFF])  # if-nez v9, :ret_true
+    _emit_const_string(out, 9, s_settings)        # const-string v9, "com.android.settings"
+    out.extend([0x2071, m_are_eq, 0x0096])        # invoke-static {v6, v9}, Intrinsics.areEqual
+    out.append(0x090A)                            # move-result v9
+    if2_pc = log_start_pc + len(out)
+    out.extend([0x0939, (ret_true_pc - if2_pc) & 0xFFFF])  # if-nez v9, :ret_true
+    out.append(0x070F)                            # return v7 (false)
+
+    block_len = is_dbg_pc - log_start_pc
+    assert len(out) <= block_len, f"Trampoline overflow: {len(out)} > {block_len}"
+    while len(out) < block_len:
+        out.append(0x0000)
+
+    # Patch fail_ret_pc -> goto tramp_pc, and write trampoline block
+    struct.pack_into("<H", dex_bytes, coff + 16 + fail_ret_pc * 2, ((jump_to_tramp & 0xFF) << 8) | 0x28)
+    dex_bytes[coff + 16 + log_start_pc * 2 : coff + 16 + is_dbg_pc * 2] = struct.pack(f"<{len(out)}H", *out)
+    fix_dex_checksum(dex_bytes)
+    print(
+        f"Patched AppIdPermissionPolicy.shouldGrantPermissionBySignature: "
+        f"fail_ret@0x{fail_ret_pc:x} -> tramp@0x{tramp_pc:x} (ret_true@0x{ret_true_pc:x}) "
+        f"for com.android.systemui & com.android.settings"
+    )
+    return True
+
+
 def is_patched(jar_path: str) -> bool:
     _, dex_bytes = _locate_verify_signatures(jar_path)
     dex = DexIndex(bytes(dex_bytes))
@@ -258,7 +387,12 @@ def is_patched(jar_path: str) -> bool:
         1 for pc, op in _walk_insns(words, sz)
         if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) == 0 and ((words[pc + 2] >> 4) & 0xF) != 0
     )
-    return hits >= 2 and ends_ok >= 2
+    if not (hits >= 2 and ends_ok >= 2):
+        return False
+    _, perm_dex = _locate_sig_perm_policy(jar_path)
+    if perm_dex is not None and not _is_sig_perm_patched(bytes(perm_dex)):
+        return False
+    return True
 
 
 def patch_services_jar(in_jar: str, out_jar: str) -> None:
@@ -277,78 +411,85 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
         m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
     m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
 
-    # In-place upgrade if previously patched with swapped endsWith(this, arg) registers
+    # Check if verifySignatures is already patched (or needs endsWith register order upgrade)
     insns_pre = list(_walk_insns(words, sz))
+    vs_hits = sum(
+        1 for pc, op in insns_pre
+        if (op == 0x1A and words[pc + 1] == s_settings)
+        or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
+    )
     swapped = [
         pc for pc, op in insns_pre
         if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) != 0 and ((words[pc + 2] >> 4) & 0xF) == 0
     ]
+    modified = {}
     if swapped:
         for pc in swapped:
             reg = words[pc + 2] & 0xF
             struct.pack_into("<H", dex_bytes, coff + 16 + (pc + 2) * 2, (reg << 4))
         fix_dex_checksum(dex_bytes)
+        modified[dex_name] = bytes(dex_bytes)
         print(f"Upgraded {dex_name} verifySignatures endsWith register order at {len(swapped)} site(s)")
-        with zipfile.ZipFile(in_jar, "r") as zin, zipfile.ZipFile(out_jar, "w") as zout:
-            for info in zin.infolist():
-                payload = bytes(dex_bytes) if info.filename == dex_name else zin.read(info.filename)
-                zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
-                zi.compress_type = info.compress_type
-                zi.external_attr = info.external_attr
-                zout.writestr(zi, payload)
-        return
-    t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
-    m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
-    t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
-    s_exist_err = dex.str_idx(" signatures do not match newer version; ignoring!")
-    s_shared_err = dex.str_idx(" has no signatures that match those in shared user ")
+    elif vs_hits < 2:
+        t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
+        m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
+        t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
+        s_exist_err = dex.str_idx(" signatures do not match newer version; ignoring!")
+        s_shared_err = dex.str_idx(" has no signatures that match those in shared user ")
 
-    insns = list(_walk_insns(words, sz))
-    throw_pcs = [pc for pc, op in insns if op == 0x27]
-    assert len(throw_pcs) == 3, f"Expected 3 throw instructions in verifySignatures, found {len(throw_pcs)}: {throw_pcs}"
-    t1_end = throw_pcs[0] + 1
-    t3_end = throw_pcs[2] + 1
+        throw_pcs = [pc for pc, op in insns_pre if op == 0x27]
+        assert len(throw_pcs) == 3, f"Expected 3 throw instructions in verifySignatures, found {len(throw_pcs)}: {throw_pcs}"
+        t1_end = throw_pcs[0] + 1
+        t3_end = throw_pcs[2] + 1
 
-    def find_sb_block_start(throw_pc: int) -> int:
-        # Collect instruction PCs strictly before throw_pc within window
-        prev_pcs = [pc for pc, _ in insns if throw_pc - 48 <= pc < throw_pc]
-        for j in reversed(prev_pcs):
-            if (words[j] & 0xFF) == 0x22 and words[j + 1] == t_sb:
-                idx = prev_pcs.index(j)
-                if idx > 0 and (words[prev_pcs[idx - 1]] & 0xFF) == 0x22 and words[prev_pcs[idx - 1] + 1] == t_pme:
-                    return prev_pcs[idx - 1]
-                return j
-        raise RuntimeError(f"Could not locate StringBuilder block before throw @ 0x{throw_pc:x}")
+        def find_sb_block_start(throw_pc: int) -> int:
+            prev_pcs = [pc for pc, _ in insns_pre if throw_pc - 48 <= pc < throw_pc]
+            for j in reversed(prev_pcs):
+                if (words[j] & 0xFF) == 0x22 and words[j + 1] == t_sb:
+                    idx = prev_pcs.index(j)
+                    if idx > 0 and (words[prev_pcs[idx - 1]] & 0xFF) == 0x22 and words[prev_pcs[idx - 1] + 1] == t_pme:
+                        return prev_pcs[idx - 1]
+                    return j
+            raise RuntimeError(f"Could not locate StringBuilder block before throw @ 0x{throw_pc:x}")
 
-    b1_start = find_sb_block_start(throw_pcs[0])
-    b3_start = find_sb_block_start(throw_pcs[2])
+        b1_start = find_sb_block_start(throw_pcs[0])
+        b3_start = find_sb_block_start(throw_pcs[2])
 
-    assert (words[0] & 0xFF) == 0x6E and words[3] == 0x000C, "Expected pkgSetting.getPackageName() -> v0 at entry"
+        assert (words[0] & 0xFF) == 0x6E and words[3] == 0x000C, "Expected pkgSetting.getPackageName() -> v0 at entry"
 
-    b1_blob = _emit_scoped_throw_block(
-        t1_end - b1_start,
-        s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_exist_err, -7,
-        pme_reg=3, code_reg=5, msg_reg=4,
-        goto_throw_pc=throw_pcs[1], block_base_pc=b1_start,
-    )
-    b3_blob = _emit_scoped_throw_block(
-        t3_end - b3_start,
-        s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_shared_err, -8,
-        pme_reg=5, code_reg=4, msg_reg=3,
-        goto_throw_pc=throw_pcs[1], block_base_pc=b3_start,
-    )
+        b1_blob = _emit_scoped_throw_block(
+            t1_end - b1_start,
+            s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_exist_err, -7,
+            pme_reg=3, code_reg=5, msg_reg=4,
+            goto_throw_pc=throw_pcs[1], block_base_pc=b1_start,
+        )
+        b3_blob = _emit_scoped_throw_block(
+            t3_end - b3_start,
+            s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_shared_err, -8,
+            pme_reg=5, code_reg=4, msg_reg=3,
+            goto_throw_pc=throw_pcs[1], block_base_pc=b3_start,
+        )
 
-    dex_bytes[coff + 16 + b1_start * 2 : coff + 16 + t1_end * 2] = b1_blob
-    dex_bytes[coff + 16 + b3_start * 2 : coff + 16 + t3_end * 2] = b3_blob
-    fix_dex_checksum(dex_bytes)
-    print(
-        f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
-        f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings & com.android.systemui"
-    )
+        dex_bytes[coff + 16 + b1_start * 2 : coff + 16 + t1_end * 2] = b1_blob
+        dex_bytes[coff + 16 + b3_start * 2 : coff + 16 + t3_end * 2] = b3_blob
+        fix_dex_checksum(dex_bytes)
+        modified[dex_name] = bytes(dex_bytes)
+        print(
+            f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
+            f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings & com.android.systemui"
+        )
+
+    # Also patch AppIdPermissionPolicy.shouldGrantPermissionBySignature (usually classes2.dex)
+    perm_name, perm_bytes = _locate_sig_perm_policy(in_jar)
+    if perm_name is not None:
+        if perm_name in modified:
+            perm_bytes = bytearray(modified[perm_name])
+        if _patch_sig_perm_dex(perm_bytes):
+            modified[perm_name] = bytes(perm_bytes)
 
     with zipfile.ZipFile(in_jar, "r") as zin, zipfile.ZipFile(out_jar, "w") as zout:
         for info in zin.infolist():
-            payload = bytes(dex_bytes) if info.filename == dex_name else zin.read(info.filename)
+            payload = modified.get(info.filename, zin.read(info.filename))
             zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
             zi.compress_type = info.compress_type
             zi.external_attr = info.external_attr

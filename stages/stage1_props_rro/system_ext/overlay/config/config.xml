@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <overlay package="com.nothing.gallery.overlay.config" mutable="false" enabled="true" />
+    <overlay package="com.nothing.launcher.overlay.config" mutable="false" enabled="true" />
+    <overlay package="com.nothing.wallpaper.overlay.config" mutable="false" enabled="true" />
+    <overlay package="com.itachi.x6pro.nothingos.overlay.framework" mutable="false" enabled="true" />
+    <overlay package="com.itachi.x6pro.nothingos.overlay.settings" mutable="false" enabled="true" />
+    <overlay package="com.itachi.x6pro.nothingos.overlay.systemui" mutable="false" enabled="true" />
+</config>

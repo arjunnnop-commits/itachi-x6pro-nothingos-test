@@ -112,6 +112,7 @@ void AodController::resetDozeBrightness() {
 void AodController::startWakeHold(std::chrono::steady_clock::time_point now, int durationMs) {
     mWakeHoldActive = true;
     mWakeFirstKickDone = false;
+    mWakeMidKickDone = false;
     mRampSettledTicks = 0;
     mWakeStartedAt = now;
     mWakeHoldUntil = now + std::chrono::milliseconds(durationMs);
@@ -148,9 +149,11 @@ void AodController::reapplyBacklight(bool kickTransition) {
     if (target > 2 && cur != target) {
         char tmp[32];
         if (kickTransition || cur <= 200) {
-            int len1 = std::snprintf(tmp, sizeof(tmp), "%d", target - 1);
+            int kickVal = (target > 20) ? (target - 16) : (target + 16);
+            int len1 = std::snprintf(tmp, sizeof(tmp), "%d", kickVal);
             lseek(fd, 0, SEEK_SET);
             write(fd, tmp, len1);
+            usleep(12000);
         }
         int len2 = std::snprintf(tmp, sizeof(tmp), "%d", target);
         lseek(fd, 0, SEEK_SET);
@@ -161,9 +164,11 @@ void AodController::reapplyBacklight(bool kickTransition) {
         }
     } else if (kickTransition && target > 2) {
         char tmp[32];
-        int len1 = std::snprintf(tmp, sizeof(tmp), "%d", target - 1);
+        int kickVal = (target > 20) ? (target - 16) : (target + 16);
+        int len1 = std::snprintf(tmp, sizeof(tmp), "%d", kickVal);
         lseek(fd, 0, SEEK_SET);
         write(fd, tmp, len1);
+        usleep(12000);
         int len2 = std::snprintf(tmp, sizeof(tmp), "%d", target);
         lseek(fd, 0, SEEK_SET);
         write(fd, tmp, len2);
@@ -210,10 +215,10 @@ int AodController::tick() {
             mLastWritten = '0';
             mDozeSettleTicks = 0;
         } else {
-            if (mDozeSettleTicks < 12) {
+            if (mDozeSettleTicks < 6) {
                 ++mDozeSettleTicks;
             }
-            if (mDozeSettleTicks >= 8 && mLastWritten != '2' && !isScreenInteractive()) {
+            if (mDozeSettleTicks >= 2 && mLastWritten != '2' && !isScreenInteractive()) {
                 // If kernel cached '2' across OFF->DOZE, toggle 0->2 so DDIC receives cmd
                 if (readDozeBrightness() == '2') {
                     writeDozeBrightness('0');
@@ -250,6 +255,10 @@ int AodController::tick() {
             if (now >= mWakeHoldUntil || rampFinished) {
                 reapplyBacklight(true);
                 mWakeHoldActive = false;
+            } else if (!mWakeMidKickDone && (now - mWakeStartedAt >= std::chrono::milliseconds(140))) {
+                // Force a DDIC hardware kick after SF.setDisplayPowerMode(ON) completes (~30-80ms)
+                mWakeMidKickDone = true;
+                reapplyBacklight(true);
             } else {
                 reapplyBacklight(false);
             }

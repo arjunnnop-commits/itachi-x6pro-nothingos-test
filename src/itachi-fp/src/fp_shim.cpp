@@ -234,8 +234,13 @@ void writePanelBacklight(int target) {
     int fd = open(kLcdBacklightPath, O_WRONLY);
     if (fd < 0) return;
     char tmp[32];
-    int l1 = std::snprintf(tmp, sizeof(tmp), "%d", target - 1);
+    // leds_mtk quantizes 14-bit (0..16383) to 12-bit (target/4), so target-1 often maps
+    // to the exact same DDIC level and gets deduplicated. Use a >=16 delta + 1 frame wait
+    // to guarantee lcm_setbacklight_cmdq sends a real DSI packet to the panel DDIC.
+    int kickVal = (target > 20) ? (target - 16) : (target + 16);
+    int l1 = std::snprintf(tmp, sizeof(tmp), "%d", kickVal);
     write(fd, tmp, l1);
+    usleep(12000);
     lseek(fd, 0, SEEK_SET);
     int l2 = std::snprintf(tmp, sizeof(tmp), "%d", target);
     write(fd, tmp, l2);
@@ -290,20 +295,34 @@ void reapplyPanelBacklightAfterLhbm() {
 
     bool authOk = gLastAuthSucceeded.load(std::memory_order_acquire);
     int target = itachi_brightness::computeRestoreTarget(cur, cloneVal, authOk ? saved : 0, 90);
+    if (target <= 0) {
+        // Even when sysfs caches the right value (cur == cloneVal), Xiaomi mi-dsi-panel
+        // DDIC can remain dim after LHBM exit; force a (target-1 -> target) hardware kick.
+        int refKick = std::max(cur, std::max(cloneVal, authOk ? saved : 0));
+        if (refKick > itachi_brightness::kDozeBrightnessFloor) {
+            target = refKick;
+        }
+    }
     if (target > itachi_brightness::kDozeBrightnessFloor && readIntSysfs(kDozeBrightnessPath) <= 0) {
         writePanelBacklight(target);
         LOGI("Re-applied backlight after LHBM (cur=%d clone=%d saved=%d -> target=%d)",
              cur, cloneVal, saved, target);
     }
 
-    // Second pass catches race where framework ramps backlight slightly after LHBM release
-    usleep(120000);
+    // Second pass catches race where framework ramps or SF.setDisplayPowerMode finishes after LHBM release
+    usleep(140000);
     clearDozeBrightnessIfSet();
     if (readIntSysfs(kDozeBrightnessPath) > 0) return;
     int cur2 = readIntSysfs(kLcdBacklightPath);
     int clone2 = readIntSysfs(kBrightnessClonePath);
     int target2 = itachi_brightness::computeRestoreTarget(cur2, clone2, authOk ? saved : 0, 90);
-    if (target2 > itachi_brightness::kDozeBrightnessFloor && cur2 < target2) {
+    if (target2 <= 0 && authOk) {
+        int refKick2 = std::max(cur2, clone2);
+        if (refKick2 > itachi_brightness::kDozeBrightnessFloor) {
+            target2 = refKick2;
+        }
+    }
+    if (target2 > itachi_brightness::kDozeBrightnessFloor) {
         writePanelBacklight(target2);
         LOGI("Re-applied backlight pass2 (cur=%d clone=%d saved=%d -> target=%d)",
              cur2, clone2, saved, target2);
@@ -654,19 +673,20 @@ extern "C" binder_status_t AIBinder_transact(AIBinder* binder, transaction_code_
             enqueueWork({{WorkKind::HAPTIC_PULSE, 1, 30}});
             if (enrollRem == 0) {
                 gTouchDownActive.store(false, std::memory_order_release);
-                enqueueWork({{WorkKind::REAPPLY_BACKLIGHT, 0, 0}});
                 enqueueFpIdle();
+                enqueueWork({{WorkKind::REAPPLY_BACKLIGHT, 0, 0}});
             }
         } else if (code == kTxSessionCbOnError || code == kTxSessionCbOnAuthFailed ||
                    code == kTxSessionCbOnAuthSucceeded ||
                    code == kTxSessionCbOnAuthSucceededWithResult) {
+            bool needReapply = false;
             if (code == kTxSessionCbOnAuthSucceeded ||
                 code == kTxSessionCbOnAuthSucceededWithResult) {
                 gLastAuthSucceeded.store(true, std::memory_order_release);
                 enqueueWork({{WorkKind::HAPTIC_PULSE, 1, 35}});
-                enqueueWork({{WorkKind::REAPPLY_BACKLIGHT, 0, 0}});
+                needReapply = true;
             } else if (gTouchDownActive.exchange(false, std::memory_order_acq_rel)) {
-                enqueueWork({{WorkKind::REAPPLY_BACKLIGHT, 0, 0}});
+                needReapply = true;
             }
             if (code == kTxSessionCbOnAuthFailed) {
                 enqueueWork({{WorkKind::HAPTIC_PULSE, 1, 50}});
@@ -676,6 +696,9 @@ extern "C" binder_status_t AIBinder_transact(AIBinder* binder, transaction_code_
                 gTouchDownActive.store(false, std::memory_order_release);
                 LOGI("ISessionCallback terminal tx=%u -> syncing FOD state IDLE", code);
                 enqueueFpIdle();
+            }
+            if (needReapply) {
+                enqueueWork({{WorkKind::REAPPLY_BACKLIGHT, 0, 0}});
             }
         }
     }

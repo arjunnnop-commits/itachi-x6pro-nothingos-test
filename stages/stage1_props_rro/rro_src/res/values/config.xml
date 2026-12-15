@@ -20,6 +20,8 @@
     <dimen name="status_bar_height_portrait">36dp</dimen>
 
     <!-- Auto-Brightness Curve & Debounce (POCO X6 Pro tcs3701_als) -->
+    <!-- Fast wake ramp (25500/255 = 100/s) eliminates 650ms dim fade-in on DOZE->ON unlock -->
+    <integer name="config_brightness_ramp_rate_fast">25500</integer>
     <integer name="config_autoBrightnessBrighteningLightDebounce">800</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">2000</integer>
     <integer-array name="config_autoBrightnessLevels">

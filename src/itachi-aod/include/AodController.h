@@ -38,6 +38,7 @@ private:
     char mLastWritten = '0';
     bool mWakeHoldActive = false;
     bool mWakeFirstKickDone = false;
+    bool mWakeMidKickDone = false;
     int mRampSettledTicks = 0;
     std::chrono::steady_clock::time_point mWakeStartedAt{};
     std::chrono::steady_clock::time_point mWakeHoldUntil{};

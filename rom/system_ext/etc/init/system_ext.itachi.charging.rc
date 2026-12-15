@@ -1,0 +1,9 @@
+# system_ext.itachi.charging.rc — Custom & Smart Charging bridge for POCO X6 Pro (duchamp)
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service system_ext.itachi.charging /system_ext/bin/itachi-charging
+    class late_start
+    user root
+    group root system
+    seclabel u:r:itachi_hal:s0

@@ -355,14 +355,31 @@ for f in \
     "$VENDOR/usr/keylayout/itachi-fod-wake.kl" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.sensors.rc" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.zram.rc" \
+    "$SYSTEM_EXT/etc/init/system_ext.itachi.charging.rc" \
     "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" \
     "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" \
     "$SYS_ROOT/framework/services.jar" \
     "$SYSTEM_EXT/overlay/ItachiX6ProFrameworkOverlay.apk" \
     "$SYSTEM_EXT/overlay/ItachiX6ProSystemUIOverlay.apk" \
-    "$SYSTEM_EXT/overlay/ItachiX6ProSettingsOverlay.apk"; do
+    "$SYSTEM_EXT/overlay/ItachiX6ProSettingsOverlay.apk" \
+    "$SYSTEM_EXT/overlay/config/config.xml" \
+    "$VENDOR/etc/displayconfig/display_id_4627039422300187648.xml"; do
     [[ -f "$f" ]] && chmod 0644 "$f"
 done
+[[ -f "$SYSTEM_EXT/bin/itachi-charging" ]] && chmod 0755 "$SYSTEM_EXT/bin/itachi-charging"
+
+echo "=== [3.5/4] Removing unused Glyph Light components (POCO X6 Pro has no Glyph LEDs) ==="
+rm -rf \
+    "$SYS_ROOT/etc/sysconfig/com.nothing.glyph.xml" \
+    "$SYSTEM_EXT/etc/permissions/com.nothing.feature.glyph.xml" \
+    "$SYSTEM_EXT/etc/permissions/com.nothing.glyph.xml" \
+    "$SYSTEM_EXT/etc/permissions/com.nothing.glyphnotification.xml" \
+    "$SYSTEM_EXT/etc/sysconfig/com.nothing.glyphnotification.xml" \
+    "$SYSTEM_EXT/priv-app/NothingGlyph" \
+    "$SYSTEM_EXT/priv-app/GlyphNotification"
+if [[ -n "$PRODUCT" ]]; then
+    rm -f "$PRODUCT/overlay/ExtraDark_NothingGlyphOverlay.apk"
+fi
 
 echo "=== [4/4] Compiling Nothing OS SELinux precompiled_sepolicy ==="
 if [[ "$SKIP_SEPOLICY" -eq 0 && -f "$VENDOR/etc/selinux/precompiled_sepolicy" ]]; then

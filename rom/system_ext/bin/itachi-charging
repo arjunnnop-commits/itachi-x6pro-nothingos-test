@@ -1,0 +1,70 @@
+#!/system/bin/sh
+# itachi-charging — Bridges Nothing OS Custom/Smart Charging (nt_battery_health)
+# to Xiaomi POCO X6 Pro (duchamp) battery sysfs (input_suspend / night_charging / smart_chg).
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+BATT="/sys/class/power_supply/battery"
+SUSPEND="$BATT/input_suspend"
+NIGHT="$BATT/night_charging"
+SMART="$BATT/smart_chg"
+CAP="$BATT/capacity"
+
+# Wait for Settings provider to be ready
+i=0
+while [ $i -lt 30 ]; do
+    [ "$(getprop sys.boot_completed)" = "1" ] && break
+    sleep 1
+    i=$((i + 1))
+done
+
+write_if_diff() {
+    local path="$1" val="$2"
+    [ -w "$path" ] || return 0
+    local cur
+    cur="$(cat "$path" 2>/dev/null || echo "")"
+    if [ "$cur" != "$val" ]; then
+        echo "$val" > "$path" 2>/dev/null || true
+    fi
+}
+
+last_suspend="-1"
+while true; do
+    mode="$(settings get system nt_battery_health 2>/dev/null || echo 0)"
+    cap="$(cat "$CAP" 2>/dev/null || echo 50)"
+
+    case "$mode" in
+        1)
+            # Smart Charging Mode (overnight / optimized)
+            write_if_diff "$NIGHT" "1"
+            write_if_diff "$SMART" "1"
+            write_if_diff "$SUSPEND" "0"
+            last_suspend="0"
+            ;;
+        2|3|4)
+            # Custom Charging Mode: 2=70%, 3=80%, 4=90%
+            limit=80
+            [ "$mode" = "2" ] && limit=70
+            [ "$mode" = "4" ] && limit=90
+            resume=$((limit - 2))
+            write_if_diff "$NIGHT" "0"
+            write_if_diff "$SMART" "0"
+            if [ "$cap" -ge "$limit" ] 2>/dev/null; then
+                write_if_diff "$SUSPEND" "1"
+                last_suspend="1"
+            elif [ "$cap" -le "$resume" ] 2>/dev/null || [ "$last_suspend" != "1" ]; then
+                write_if_diff "$SUSPEND" "0"
+                last_suspend="0"
+            fi
+            ;;
+        *)
+            # Charging optimization OFF
+            write_if_diff "$NIGHT" "0"
+            write_if_diff "$SMART" "0"
+            write_if_diff "$SUSPEND" "0"
+            last_suspend="0"
+            ;;
+    esac
+
+    sleep 5
+done

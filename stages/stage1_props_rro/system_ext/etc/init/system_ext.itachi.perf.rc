@@ -1,0 +1,23 @@
+# system_ext.itachi.perf.rc — Dimensity 8300-Ultra (duchamp) smoothness & gaming kernel tuning
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+on property:sys.boot_completed=1
+    # ZRAM & VM tuning (eliminate 8-page ZRAM read-ahead stutter & aggressive swap)
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/swappiness 60
+    write /proc/sys/vm/dirty_ratio 15
+    write /proc/sys/vm/dirty_background_ratio 5
+    write /proc/sys/vm/vfs_cache_pressure 80
+
+    # EAS uclamp for top-app (prevent foreground UI/game threads starving on idle little cores)
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/top-app/cpu.uclamp.min 10
+
+    # UFS 4.0 low-latency random I/O tuning (cut 2048KB over-read spikes)
+    write /sys/block/sda/queue/read_ahead_kb 128
+    write /sys/block/sda/queue/iostats 0
+    write /sys/block/sdb/queue/read_ahead_kb 128
+    write /sys/block/sdb/queue/iostats 0
+    write /sys/block/sdc/queue/read_ahead_kb 128
+    write /sys/block/sdc/queue/iostats 0

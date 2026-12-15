@@ -61,3 +61,24 @@ persist.vendor.mtk.volte.enable=1
 persist.vendor.mtk.wfc.enable=1
 persist.vendor.mtk_wfc_support=1
 persist.vendor.wfc.sys_wfc_support=1
+
+# Smoothness, 120Hz SurfaceFlinger & Gaming Performance (Dimensity 8300-Ultra / Mali-G615)
+ro.hwui.use_vulkan=true
+debug.hwui.renderer=skiavk
+debug.renderengine.backend=skiavkthreaded
+debug.sf.latch_unsignaled=1
+debug.sf.auto_latch_unsignaled=true
+debug.sf.high_fps.early.app.duration=8333333
+debug.sf.high_fps.early.sf.duration=7500000
+debug.sf.high_fps.earlyGl.app.duration=8333333
+debug.sf.high_fps.earlyGl.sf.duration=7500000
+debug.sf.high_fps.late.app.duration=8333333
+debug.sf.high_fps.late.sf.duration=7500000
+debug.sf.set_idle_timer_ms=3000
+debug.sf.default_idle_timer_ms=3000
+ro.surface_flinger.set_touch_timer_ms=3000
+ro.surface_flinger.enable_frame_rate_override=true
+ro.surface_flinger.use_content_detection_for_refresh_rate=true
+dalvik.vm.heapgrowthlimit=384m
+dalvik.vm.heapminfree=2m
+dalvik.vm.heapmaxfree=16m

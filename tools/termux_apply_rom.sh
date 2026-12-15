@@ -356,6 +356,7 @@ for f in \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.sensors.rc" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.zram.rc" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.charging.rc" \
+    "$SYSTEM_EXT/etc/init/system_ext.itachi.perf.rc" \
     "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" \
     "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" \
     "$SYS_ROOT/framework/services.jar" \

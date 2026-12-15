@@ -49,22 +49,45 @@ Extract your ROM partitions into one root folder (for example `~/rom`) with this
 
 ---
 
-## 4. Dry-Run Check (Recommended)
+## 4. Apply on Termux (Root / DNA `/data/DNA/...`)
 
-Verify all required tools (`secilc`, etc.) and partition paths without modifying any files:
+If your extracted ROM is in a root-owned folder like `/data/DNA/<project_name>`, run `su` first and use Termux's `bash` with `HOME`/`PREFIX`/`TMPDIR`/`PATH` set (Android's `su` shell resets `PATH` and doesn't have `/usr/bin/env`):
+
 ```bash
-./tools/termux_apply_rom.sh --rom-dir ~/rom --check
+cd ~/itachi-x6pro-nothingos
+su
 ```
+
+Now at the root `#` prompt, run the dry-run check first:
+```bash
+HOME=/data/data/com.termux/files/home PREFIX=/data/data/com.termux/files/usr TMPDIR=/data/data/com.termux/files/usr/tmp PATH=/data/data/com.termux/files/usr/bin:$PATH /data/data/com.termux/files/usr/bin/bash tools/termux_apply_rom.sh --rom-dir /data/DNA/<project_name> --check
+```
+
+Once it prints `=== Preflight check OK ===`, run the actual apply:
+```bash
+HOME=/data/data/com.termux/files/home PREFIX=/data/data/com.termux/files/usr TMPDIR=/data/data/com.termux/files/usr/tmp PATH=/data/data/com.termux/files/usr/bin:$PATH /data/data/com.termux/files/usr/bin/bash tools/termux_apply_rom.sh --rom-dir /data/DNA/<project_name>
+```
+
+> **Tip (Pulling updates while inside `su`):**
+> Use `git -c safe.directory="*" pull` to avoid Git's root dubious-ownership error:
+> ```bash
+> HOME=/data/data/com.termux/files/home PREFIX=/data/data/com.termux/files/usr TMPDIR=/data/data/com.termux/files/usr/tmp PATH=/data/data/com.termux/files/usr/bin:$PATH /data/data/com.termux/files/usr/bin/bash -c 'git -c safe.directory="*" pull && bash tools/termux_apply_rom.sh --rom-dir /data/DNA/<project_name>'
+> ```
+> **Common Mistake:** Do NOT put `~/` before `/data/DNA/...` — always pass `/data/DNA/<project_name>` directly.
 
 ---
 
-## 5. Apply All Core Fixes (One-Shot)
+## 5. Apply on Linux / WSL (or Non-Root Termux)
 
 ```bash
+# Dry-run check (verifies tools & partition paths without modifying files)
+./tools/termux_apply_rom.sh --rom-dir ~/rom --check
+
+# Apply all core Nothing OS 5.0 fixes (stages 1,2,3,4,5,7; MiuiCamera excluded)
 ./tools/termux_apply_rom.sh --rom-dir ~/rom
 ```
 
-Or specify partitions manually if they are in different directories:
+If partitions are in separate directories:
 ```bash
 ./tools/termux_apply_rom.sh \
   --vendor /path/to/vendor \

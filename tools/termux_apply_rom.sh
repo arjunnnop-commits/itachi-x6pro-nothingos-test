@@ -20,6 +20,7 @@ CHECK_ONLY=0
 STAGE_SPEC="1,2,3,4,5,7"
 CAM_APK=""
 WITH_MIUICAMERA=0
+PATCH_SYSUI=0
 SETTINGS_APK=""
 APK_KS=""
 APK_KS_PASS="pass:itachi123"
@@ -36,6 +37,7 @@ Usage:
 Modular Stage Selection:
   --stage <list>                 Comma-separated core stages: 1,2,3,4,5,7 or all (default: 1,2,3,4,5,7; MiuiCamera excluded)
   --with-miuicamera              Opt-in: also run optional/miuicamera/apply_miuicamera.sh (not included by default; for GCam keep omitted)
+  --patch-sysui                  Opt-in: patch & re-sign NothingSystemUI.apk in-place (omitted by default; use optional/sysui_dex/ if injecting DEX without re-signing)
   --cam-apk <MiuiCamera.apk>     Optional MiuiCamera.apk path (used only with --with-miuicamera)
   --settings-apk <apk>           Optional NothingSettings.apk override (auto-detected under system_ext/priv-app/NothingSettings)
   --ks <keystore.jks>            Optional APK keystore (auto-generates ~/.itachi/itachi_cam.jks if omitted)
@@ -60,6 +62,7 @@ while [[ $# -gt 0 ]]; do
         --lic-key) LIC_KEY="${2:-}"; shift 2 ;;
         --stage) STAGE_SPEC="${2:-}"; shift 2 ;;
         --with-miuicamera) WITH_MIUICAMERA=1; shift 1 ;;
+        --patch-sysui) PATCH_SYSUI=1; shift 1 ;;
         --cam-apk) CAM_APK="${2:-}"; shift 2 ;;
         --settings-apk) SETTINGS_APK="${2:-}"; shift 2 ;;
         --ks) APK_KS="${2:-}"; shift 2 ;;
@@ -287,11 +290,10 @@ if [[ "$HAS_RAM_STAGE" -eq 1 ]]; then
     fi
 fi
 
-# Stage 4/5: Patch NothingSystemUI.apk directly (AOD-off 10s FOD; zero post-boot bind-mount / zero black blink).
-# ScanPackageUtils.applyPolicy + AppIdPermissionPolicy + verifySignatures in services.jar grant
-# platform SigningDetails + signedWithPlatformKey=true to com.android.systemui & com.android.settings.
+# Stage 4/5: NothingSystemUI.apk is NOT re-signed by default (use optional/sysui_dex/classes12.dex &
+# classes16.dex to inject without re-signing, or pass --patch-sysui to patch & re-sign in-place).
 SYSUI_APK="$SYSTEM_EXT/priv-app/NothingSystemUI/NothingSystemUI.apk"
-if [[ "$HAS_AOD_STAGE" -eq 1 && -f "$SYSUI_APK" ]]; then
+if [[ "$PATCH_SYSUI" -eq 1 && "$HAS_AOD_STAGE" -eq 1 && -f "$SYSUI_APK" ]]; then
     if python3 "$ROOT/tools/patch_nothingsystemui.py" --check "$SYSUI_APK" 2>/dev/null; then
         echo "  -> NothingSystemUI.apk already patched; skipping"
     else

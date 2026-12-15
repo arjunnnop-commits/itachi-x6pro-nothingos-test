@@ -1,0 +1,14 @@
+# system_ext.itachi.sysui.rc — Post-boot bind-mount for patched NothingSystemUI
+# Author: @yooitachiijod
+# License: Apache-2.0
+
+service system_ext.itachi.sysui /system_ext/bin/itachi-sysui
+    class late_start
+    user root
+    group root system
+    seclabel u:r:itachi_hal:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start system_ext.itachi.sysui

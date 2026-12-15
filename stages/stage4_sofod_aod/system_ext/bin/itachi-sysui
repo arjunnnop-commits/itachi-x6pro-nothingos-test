@@ -1,0 +1,11 @@
+#!/system/bin/sh
+# itachi-sysui — Bind-mount patched NothingSystemUI after boot_completed
+# Keeps stock platform-signed NothingSystemUI.apk for PackageManagerService boot scan
+# (isSignedWithPlatformKey=true, zero SystemUI crash / RescueParty).
+SRC="/system_ext/etc/itachi/NothingSystemUI_itachi.apk"
+DST="/system_ext/priv-app/NothingSystemUI/NothingSystemUI.apk"
+[ -f "$SRC" ] || exit 0
+if ! grep -q " $DST " /proc/mounts 2>/dev/null; then
+    /system/bin/mount -o bind "$SRC" "$DST" || exit 1
+    /system/bin/killall com.android.systemui 2>/dev/null || true
+fi

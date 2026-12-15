@@ -287,25 +287,19 @@ if [[ "$HAS_RAM_STAGE" -eq 1 ]]; then
     fi
 fi
 
-# Stage 4/5: Patch NothingSystemUI.apk into /system_ext/etc/itachi/NothingSystemUI_itachi.apk
-# Keeping stock platform-signed NothingSystemUI.apk in priv-app ensures PackageManagerService
-# grants isSignedWithPlatformKey=true at boot (zero SystemUI crash / RescueParty), while
-# system_ext.itachi.sysui.rc bind-mounts the patched APK cleanly at sys.boot_completed=1.
+# Stage 4/5: Patch NothingSystemUI.apk directly (AOD-off 10s FOD; zero post-boot bind-mount / zero black blink).
+# ScanPackageUtils.applyPolicy + AppIdPermissionPolicy + verifySignatures in services.jar grant
+# platform SigningDetails + signedWithPlatformKey=true to com.android.systemui & com.android.settings.
 SYSUI_APK="$SYSTEM_EXT/priv-app/NothingSystemUI/NothingSystemUI.apk"
-SYSUI_PATCHED="$SYSTEM_EXT/etc/itachi/NothingSystemUI_itachi.apk"
 if [[ "$HAS_AOD_STAGE" -eq 1 && -f "$SYSUI_APK" ]]; then
-    if [[ -f "$SYSUI_PATCHED" ]] && python3 "$ROOT/tools/patch_nothingsystemui.py" --check "$SYSUI_PATCHED" 2>/dev/null; then
-        echo "  -> NothingSystemUI_itachi.apk already patched; skipping"
-    elif python3 "$ROOT/tools/patch_nothingsystemui.py" --check "$SYSUI_APK" 2>/dev/null; then
-        echo "  -> NothingSystemUI.apk already patched in-place; copying to $SYSUI_PATCHED"
-        mkdir -p "$SYSTEM_EXT/etc/itachi"
-        cp -f "$SYSUI_APK" "$SYSUI_PATCHED"
+    if python3 "$ROOT/tools/patch_nothingsystemui.py" --check "$SYSUI_APK" 2>/dev/null; then
+        echo "  -> NothingSystemUI.apk already patched; skipping"
     else
         if ! command -v apksigner >/dev/null 2>&1; then
             echo "ERROR: apksigner is required to re-sign NothingSystemUI.apk."
             exit 1
         fi
-        echo "  -> Patching, 16KB-aligning & signing NothingSystemUI_itachi.apk (AOD-off 10s FOD; stock APK kept intact)"
+        echo "  -> Patching, 16KB-aligning & signing NothingSystemUI.apk (AOD-off 10s FOD)"
         python3 "$ROOT/tools/patch_nothingsystemui.py" "$SYSUI_APK" "$WORKDIR/NothingSystemUI_unsigned.apk"
         python3 "$ROOT/tools/zipalign_py.py" "$WORKDIR/NothingSystemUI_unsigned.apk" "$WORKDIR/NothingSystemUI_aligned.apk" 16384
         ensure_keystore
@@ -314,11 +308,13 @@ if [[ "$HAS_AOD_STAGE" -eq 1 && -f "$SYSUI_APK" ]]; then
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
             --out "$WORKDIR/NothingSystemUI_signed.apk" "$WORKDIR/NothingSystemUI_aligned.apk"
         apksigner verify "$WORKDIR/NothingSystemUI_signed.apk" >/dev/null
-        mkdir -p "$SYSTEM_EXT/etc/itachi"
-        cp -f "$WORKDIR/NothingSystemUI_signed.apk" "$SYSUI_PATCHED"
-        chmod 0755 "$SYSTEM_EXT/etc/itachi"
-        chmod 0644 "$SYSUI_PATCHED"
-        echo "  -> Installed signed NothingSystemUI_itachi.apk (stock NothingSystemUI.apk preserved)"
+        rm -rf "$SYSTEM_EXT/priv-app/NothingSystemUI/oat"
+        cp -f "$WORKDIR/NothingSystemUI_signed.apk" "$SYSUI_APK"
+        chmod 0644 "$SYSUI_APK"
+        echo "  -> Installed signed NothingSystemUI.apk to $SYSUI_APK"
+    fi
+    if [[ -f "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" ]]; then
+        python3 "$ROOT/tools/patch_services_sig.py" patch-mac "$SYSUI_APK" "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" --pkg com.android.systemui --seinfo platform
     fi
 fi
 
@@ -366,8 +362,6 @@ for f in \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.zram.rc" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.charging.rc" \
     "$SYSTEM_EXT/etc/init/system_ext.itachi.perf.rc" \
-    "$SYSTEM_EXT/etc/init/system_ext.itachi.sysui.rc" \
-    "$SYSTEM_EXT/etc/itachi/NothingSystemUI_itachi.apk" \
     "$SYSTEM_EXT/etc/selinux/system_ext_mac_permissions.xml" \
     "$SYSTEM_EXT/priv-app/NothingSettings/NothingSettings.apk" \
     "$SYS_ROOT/framework/services.jar" \
@@ -389,7 +383,6 @@ for d in \
     [[ -d "$d" ]] && chmod 0755 "$d"
 done
 [[ -f "$SYSTEM_EXT/bin/itachi-charging" ]] && chmod 0755 "$SYSTEM_EXT/bin/itachi-charging"
-[[ -f "$SYSTEM_EXT/bin/itachi-sysui" ]] && chmod 0755 "$SYSTEM_EXT/bin/itachi-sysui"
 
 echo "=== [3.5/4] Removing unused Glyph Light components (POCO X6 Pro has no Glyph LEDs) ==="
 rm -rf \

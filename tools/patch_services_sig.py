@@ -371,6 +371,168 @@ def _patch_sig_perm_dex(dex_bytes: bytearray) -> bool:
     return True
 
 
+def _is_apply_policy_patched(dex_bytes: bytes) -> bool:
+    dex = DexIndex(dex_bytes)
+    coff, _, _, _, _, sz = dex.find_method_code("Lcom/android/server/pm/ScanPackageUtils;", "applyPolicy")
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    m_set_sig = dex.method_idx(
+        "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setSigningDetails", "LL"
+    )
+    return any(op == 0x72 and words[pc + 1] == m_set_sig for pc, op in _walk_insns(words, sz))
+
+
+def _patch_apply_policy_dex(dex_bytes: bytearray) -> bool:
+    """Patch ScanPackageUtils.applyPolicy in-place so system apps com.android.systemui
+    and com.android.settings receive platformPackage.getSigningDetails() and
+    setSignedWithPlatformKey(true) at boot scan time — zero SystemUI crashes and zero
+    post-boot bind-mount / black blink."""
+    if _is_apply_policy_patched(bytes(dex_bytes)):
+        return False
+    dex = DexIndex(bytes(dex_bytes))
+    cls = "Lcom/android/server/pm/ScanPackageUtils;"
+    coff, regs, ins, outs, tries, sz = dex.find_method_code(cls, "applyPolicy")
+    assert tries == 0 and regs == 9 and ins == 4 and outs >= 2, (
+        f"Unexpected applyPolicy layout: regs={regs} ins={ins} outs={outs} tries={tries}"
+    )
+    words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    insns = list(_walk_insns(words, sz))
+
+    m_set_apex = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setApex", "LZ")
+    m_set_priv = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setPrivileged", "LZ")
+    m_set_oem = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setOem", "LZ")
+    m_set_ven = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setVendor", "LZ")
+    m_set_prod = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setProduct", "LZ")
+    m_set_sext = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setSystemExt", "LZ")
+    m_set_odm = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setOdm", "LZ")
+    m_get_pkg = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "getPackageName", "L")
+    m_pkg_sig = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "getSigningDetails", "L")
+    m_set_sig = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setSigningDetails", "LL")
+    m_plat_sig = dex.method_idx("Lcom/android/server/pm/pkg/AndroidPackage;", "getSigningDetails", "L")
+    m_set_plat = dex.method_idx("Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setSignedWithPlatformKey", "LZ")
+    m_cmp_sig = dex.method_idx("Lcom/android/server/pm/PackageManagerServiceUtils;", "compareSignatures", "ILL")
+    try:
+        m_equals = dex.method_idx("Ljava/lang/String;", "equals", "ZL")
+    except KeyError:
+        m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
+    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+    s_android = dex.str_idx("android")
+    s_settings = dex.str_idx("com.android.settings")
+    s_ui = dex.str_idx("ui")
+
+    # Locate block [start_pc .. set_plat_pc): from `const/high16 v4, 0x0400` before setApex
+    # through `invoke-interface {v5, v2}, setSignedWithPlatformKey`
+    set_apex_pc = next(pc for pc, op in insns if op == 0x72 and words[pc + 1] == m_set_apex)
+    set_plat_pc = next(pc for pc, op in insns if op == 0x72 and words[pc + 1] == m_set_plat)
+    start_pc = set_apex_pc - 8
+    assert words[start_pc] == 0x0415 and words[start_pc + 1] == 0x0400, (
+        f"Unexpected start before setApex @ 0x{start_pc:x}: {words[start_pc]:04x} {words[start_pc+1]:04x}"
+    )
+
+    out = []
+
+    def emit_flag_setter(high16_val: int | None, method_idx: int, use_v1: bool = False):
+        if use_v1:
+            # setPrivileged uses v1 already holding (v6 & 0x20000) from 0x03b..0x03e? No, 0x050 is `and-int/2addr v1, v6`
+            out.append(0x61B5)            # and-int/2addr v1, v6
+            out.extend([0x0138, 0x0003])  # if-eqz v1, +3 (skip move v1, v2)
+            out.append(0x2101)            # move v1, v2 (1)
+            out.extend([0x2072, method_idx, 0x0015])  # invoke-interface {v5, v1}, method
+        else:
+            out.extend([0x0415, high16_val])          # const/high16 v4, high16_val
+            out.append(0x64B5)                        # and-int/2addr v4, v6
+            out.extend([0x0438, 0x0003])              # if-eqz v4, +3 (skip move v4, v2)
+            out.append(0x2401)                        # move v4, v2 (1)
+            out.extend([0x2072, method_idx, 0x0045])  # invoke-interface {v5, v4}, method
+
+    # Compact the 7 identical partition flag setters (identical semantics, saves 17 words)
+    emit_flag_setter(0x0400, m_set_apex)
+    emit_flag_setter(None, m_set_priv, use_v1=True)
+    emit_flag_setter(0x0004, m_set_oem)
+    emit_flag_setter(0x0008, m_set_ven)
+    emit_flag_setter(0x0010, m_set_prod)
+    emit_flag_setter(0x0020, m_set_sext)
+    emit_flag_setter(0x0040, m_set_odm)
+
+    # Now compute signedWithPlatformKey (in v2) and upgrade signingDetails for SystemUI & Settings:
+    #   v1 = v5.getPackageName()
+    #   if (v7 == null) { v2 = "android".equals(v1); goto set_plat; }
+    #   v4 = v7.getSigningDetails()
+    #   if (v0 != 0 && (v1.endsWith("ui") || "com.android.settings".equals(v1))) {
+    #       v5.setSigningDetails(v4);
+    #       v2 = 1;
+    #       goto set_plat;
+    #   }
+    #   v1 = v5.getSigningDetails()
+    #   v1 = compareSignatures(v4, v1)
+    #   v2 = (v1 == 0) ? 1 : 0;
+    out.extend([0x1072, m_get_pkg, 0x0005])   # invoke-interface {v5}, getPackageName
+    out.append(0x010C)                        # move-result-object v1
+    if_has_plat = len(out)
+    out.extend([0x0739, 0])                   # if-nez v7, :has_plat
+    _emit_const_string(out, 4, s_android)     # const-string v4, "android"
+    out.extend([0x206E, m_equals, 0x0014])    # invoke-virtual {v4, v1}, equals
+    out.append(0x020A)                        # move-result v2
+    goto_set_1 = len(out)
+    out.append(0x0028)                        # goto :set_plat (1 word)
+
+    has_plat_idx = len(out)
+    out[if_has_plat + 1] = (has_plat_idx - if_has_plat) & 0xFFFF
+    out.extend([0x1072, m_plat_sig, 0x0007])  # invoke-interface {v7}, getSigningDetails
+    out.append(0x040C)                        # move-result-object v4 (platform SigningDetails)
+    if_not_sys = len(out)
+    out.extend([0x0038, 0])                   # if-eqz v0, :do_cmp (non-system apps)
+
+    _emit_const_string(out, 2, s_ui)          # const-string/jumbo v2, "ui"
+    out.extend([0x206E, m_ends, 0x0021])      # invoke-virtual {v1, v2}, String.endsWith
+    out.append(0x020A)                        # move-result v2
+    if_ui_match = len(out)
+    out.extend([0x0239, 0])                   # if-nez v2, :grant_plat
+
+    _emit_const_string(out, 2, s_settings)    # const-string v2, "com.android.settings"
+    out.extend([0x206E, m_equals, 0x0012])    # invoke-virtual {v2, v1}, equals
+    out.append(0x020A)                        # move-result v2
+    if_set_miss = len(out)
+    out.extend([0x0238, 0])                   # if-eqz v2, :do_cmp
+
+    grant_plat_idx = len(out)
+    out[if_ui_match + 1] = (grant_plat_idx - if_ui_match) & 0xFFFF
+    out.extend([0x2072, m_set_sig, 0x0045])   # invoke-interface {v5, v4}, ParsedPackage.setSigningDetails
+    out.append(0x1212)                        # const/4 v2, 1
+    goto_set_2 = len(out)
+    out.append(0x0028)                        # goto :set_plat (1 word)
+
+    do_cmp_idx = len(out)
+    out[if_not_sys + 1] = (do_cmp_idx - if_not_sys) & 0xFFFF
+    out[if_set_miss + 1] = (do_cmp_idx - if_set_miss) & 0xFFFF
+    out.extend([0x1072, m_pkg_sig, 0x0005])   # invoke-interface {v5}, getSigningDetails
+    out.append(0x010C)                        # move-result-object v1
+    out.extend([0x2071, m_cmp_sig, 0x0014])   # invoke-static {v4, v1}, compareSignatures
+    out.append(0x010A)                        # move-result v1
+    out.append(0x1212)                        # const/4 v2, 1
+    if_cmp_ok = len(out)
+    out.extend([0x0138, 0])                   # if-eqz v1, :set_plat
+    out.append(0x0212)                        # const/4 v2, 0
+
+    max_words = set_plat_pc - start_pc
+    assert len(out) <= max_words, f"applyPolicy patch overflow: {len(out)} > {max_words}"
+    d1 = max_words - goto_set_1
+    d2 = max_words - goto_set_2
+    assert -128 <= d1 <= 127 and -128 <= d2 <= 127
+    out[goto_set_1] = ((d1 & 0xFF) << 8) | 0x28
+    out[goto_set_2] = ((d2 & 0xFF) << 8) | 0x28
+    out[if_cmp_ok + 1] = (max_words - if_cmp_ok) & 0xFFFF
+    while len(out) < max_words:
+        out.append(0x0000)
+
+    dex_bytes[coff + 16 + start_pc * 2 : coff + 16 + set_plat_pc * 2] = struct.pack(f"<{len(out)}H", *out)
+    fix_dex_checksum(dex_bytes)
+    print(
+        f"Patched ScanPackageUtils.applyPolicy [0x{start_pc:x}..0x{set_plat_pc:x}): "
+        f"grants platform SigningDetails + signedWithPlatformKey=true to com.android.systemui & com.android.settings"
+    )
+    return True
+
+
 def is_patched(jar_path: str) -> bool:
     _, dex_bytes = _locate_verify_signatures(jar_path)
     dex = DexIndex(bytes(dex_bytes))
@@ -388,6 +550,8 @@ def is_patched(jar_path: str) -> bool:
         if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) == 0 and ((words[pc + 2] >> 4) & 0xF) != 0
     )
     if not (hits >= 2 and ends_ok >= 2):
+        return False
+    if not _is_apply_policy_patched(bytes(dex_bytes)):
         return False
     _, perm_dex = _locate_sig_perm_policy(jar_path)
     if perm_dex is not None and not _is_sig_perm_patched(bytes(perm_dex)):
@@ -478,6 +642,10 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
             f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
             f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings & com.android.systemui"
         )
+
+    # Also patch ScanPackageUtils.applyPolicy in the same DEX (usually classes3.dex)
+    if _patch_apply_policy_dex(dex_bytes):
+        modified[dex_name] = bytes(dex_bytes)
 
     # Also patch AppIdPermissionPolicy.shouldGrantPermissionBySignature (usually classes2.dex)
     perm_name, perm_bytes = _locate_sig_perm_policy(in_jar)

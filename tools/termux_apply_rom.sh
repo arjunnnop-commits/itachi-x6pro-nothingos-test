@@ -149,6 +149,24 @@ append_unique() {
     done < "$src"
 }
 
+upsert_props() {
+    local src="$1" dst="$2"
+    [[ -f "$src" ]] || return 0
+    mkdir -p "$(dirname "$dst")"
+    [[ -f "$dst" ]] || touch "$dst"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" =~ ^# ]] && continue
+        if [[ "$line" == *=* ]]; then
+            local key="${line%%=*}"
+            grep -v "^${key}=" "$dst" > "$dst.tmp" || true
+            mv -f "$dst.tmp" "$dst"
+            echo "$line" >> "$dst"
+        else
+            grep -qxF "$line" "$dst" || echo "$line" >> "$dst"
+        fi
+    done < "$src"
+}
 copy_tree_safe() {
     local src="$1" dst="$2"
     [[ -d "$src" ]] || return 0
@@ -196,7 +214,14 @@ for s in "${STAGES[@]}"; do
     echo "  -> Applying $s"
     if [[ -d "$sdir/system" && -f "$sdir/system/build.prop.append" ]]; then
         for bp in "$SYSTEM/build.prop" "$SYSTEM/system/build.prop"; do
-            [[ -f "$bp" ]] && append_unique "$sdir/system/build.prop.append" "$bp"
+            [[ -f "$bp" ]] && upsert_props "$sdir/system/build.prop.append" "$bp"
+        done
+        # Strip conflicting vendor/build.prop overrides (blank ro.hwui.use_vulkan=, skiagl, memtag=1)
+        for vbp in "$VENDOR/build.prop" "$VENDOR/etc/build.prop"; do
+            if [[ -f "$vbp" ]]; then
+                grep -vE '^(ro\.hwui\.use_vulkan|debug\.renderengine\.backend|ro\.arm64\.memtag\.bootctl_supported)=' "$vbp" > "$vbp.tmp" || true
+                mv -f "$vbp.tmp" "$vbp"
+            fi
         done
     fi
 
@@ -213,7 +238,7 @@ for s in "${STAGES[@]}"; do
     if [[ -d "$sdir/vendor" ]]; then
         if [[ -f "$sdir/vendor/build.prop.append" ]]; then
             for vbp in "$VENDOR/build.prop" "$VENDOR/etc/build.prop"; do
-                [[ -f "$vbp" ]] && append_unique "$sdir/vendor/build.prop.append" "$vbp"
+                [[ -f "$vbp" ]] && upsert_props "$sdir/vendor/build.prop.append" "$vbp"
             done
         fi
         for sub in bin lib64 etc usr; do
@@ -354,6 +379,7 @@ for b in \
     "$SYSTEM_EXT/bin/itachi-sensors"; do
     [[ -f "$b" ]] && chmod 0755 "$b"
 done
+rm -f "$SYSTEM_EXT/overlay"/ItachiX6Pro*.apk.idsig
 for f in \
     "$VENDOR/lib64/libitachi_face_shim.so" \
     "$VENDOR/lib64/libitachi_fp_shim.so" \

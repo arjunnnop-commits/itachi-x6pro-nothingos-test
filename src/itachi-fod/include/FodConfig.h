@@ -30,6 +30,9 @@ inline constexpr int32_t kFodBoxMaxY = 2660 * 16;
 // Double-tap (AOD BTN_TOUCH DT2W & lockscreen DT2S) valid Y bounds and FOD exclusion box
 inline constexpr int32_t kDtMinY = 80 * 16;
 inline constexpr int32_t kDtMaxY = 2630 * 16;
+// Restrict lockscreen DT2S to upper area (above PIN/password/pattern bouncer)
+// so fast repeated PIN digits (e.g. "88") never trigger KEY_SLEEP.
+inline constexpr int32_t kDt2sMaxY = 1050 * 16;
 inline constexpr int32_t kDtExclusionMinX = 430 * 16;
 inline constexpr int32_t kDtExclusionMaxX = 790 * 16;
 inline constexpr int32_t kDtExclusionMinY = 2250 * 16;

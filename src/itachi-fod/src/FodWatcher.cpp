@@ -415,7 +415,8 @@ void FodWatcher::watchLoop() {
                                     std::abs(downX - prevTapX) <= 1800 &&
                                     std::abs(downY - prevTapY) <= 1800) {
                                     if (interactiveNow) {
-                                        if (now - lastSleep >= std::chrono::milliseconds(800) &&
+                                        if (downY <= kDt2sMaxY &&
+                                            now - lastSleep >= std::chrono::milliseconds(800) &&
                                             isKeyguardShowingNow()) {
                                             hasPrevTap = false;
                                             lastSleep = now;

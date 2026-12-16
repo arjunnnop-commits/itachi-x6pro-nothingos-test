@@ -312,6 +312,24 @@ static bool isKeyguardShowingNow() {
     return showing;
 }
 
+static bool isBouncerShowingNow() {
+    FILE* fp = popen("/system/bin/dumpsys activity service com.android.systemui/.SystemUIService 2>/dev/null", "r");
+    if (!fp) return false;
+    char line[512];
+    bool bouncer = false;
+    while (fgets(line, sizeof(line), fp) != nullptr) {
+        if (std::strstr(line, "bouncerShowing=true") != nullptr ||
+            std::strstr(line, "bouncerShowing: true") != nullptr ||
+            std::strstr(line, "isBouncerShowing(): true") != nullptr ||
+            std::strstr(line, "isPrimaryBouncerShowingOrWillBeShowing=true") != nullptr) {
+            bouncer = true;
+            break;
+        }
+    }
+    pclose(fp);
+    return bouncer;
+}
+
 static bool isSysfsEnabled(const char* path) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) return true;
@@ -415,9 +433,9 @@ void FodWatcher::watchLoop() {
                                     std::abs(downX - prevTapX) <= 1800 &&
                                     std::abs(downY - prevTapY) <= 1800) {
                                     if (interactiveNow) {
-                                        if (downY <= kDt2sMaxY &&
-                                            now - lastSleep >= std::chrono::milliseconds(800) &&
-                                            isKeyguardShowingNow()) {
+                                        if (now - lastSleep >= std::chrono::milliseconds(800) &&
+                                            isKeyguardShowingNow() &&
+                                            !isBouncerShowingNow()) {
                                             hasPrevTap = false;
                                             lastSleep = now;
                                             emitKey(mUinputFd, KEY_SLEEP);

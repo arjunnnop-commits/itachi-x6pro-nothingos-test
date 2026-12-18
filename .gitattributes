@@ -1,0 +1,14 @@
+* text=auto
+*.sh text eol=lf
+*.sha256 text eol=lf
+*.py text eol=lf
+*.cil text eol=lf
+*.append text eol=lf
+*.rc text eol=lf
+*.xml text eol=lf
+*.kl text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+itachi_nos_apply.sh text eol=lf

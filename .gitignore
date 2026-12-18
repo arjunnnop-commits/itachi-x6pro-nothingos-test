@@ -1,6 +1,8 @@
 build/
 *.o
 *.tmp
+__pycache__/
+*.pyc
 precompiled_sepolicy.test
 overlay/build/unsigned.apk
 overlay/build/aligned.apk

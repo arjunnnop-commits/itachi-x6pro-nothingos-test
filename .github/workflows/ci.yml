@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            apksigner openjdk-17-jre-headless python3 secilc shellcheck
+
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile \
+            tools/patch_nothingsettings.py \
+            tools/patch_nothingsystemui.py \
+            tools/patch_services_sig.py \
+            tools/zipalign_py.py \
+            tools/check_sync.py
+
+      - name: Check stages/ vs rom/ drift and SHA256SUMS
+        run: |
+          python3 tools/check_sync.py --show-elf-hashes
+
+      - name: Build single-file installer
+        run: |
+          bash tools/build_single_script.sh /tmp/ci_itachi_nos_apply.sh
+          bash itachi_nos_apply.sh --version
+          sha256sum -c itachi_nos_apply.sh.sha256
+
+      - name: Bash syntax & ShellCheck
+        run: |
+          bash -n build.sh tools/termux_apply_rom.sh tools/build_single_script.sh tools/test_apply_mock.sh /tmp/ci_itachi_nos_apply.sh itachi_nos_apply.sh
+          shellcheck -S warning \
+            build.sh \
+            tools/termux_apply_rom.sh \
+            tools/build_single_script.sh \
+            tools/test_apply_mock.sh
+
+      - name: Mock ROM apply twice (idempotency + backup/restore)
+        run: |
+          bash tools/test_apply_mock.sh "$PWD" "$PWD/tools/termux_apply_rom.sh"
+          ITACHI_NO_SU=1 bash tools/test_apply_mock.sh "$PWD" "/tmp/ci_itachi_nos_apply.sh"
+
+      - name: Check checked-in itachi_nos_apply.sh matches build_single_script.sh
+        run: |
+          cmp -s itachi_nos_apply.sh /tmp/ci_itachi_nos_apply.sh

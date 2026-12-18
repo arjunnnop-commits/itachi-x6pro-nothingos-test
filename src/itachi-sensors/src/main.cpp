@@ -372,9 +372,15 @@ int main() {
                     if (ev[i].data[0] > 0.5f && !inPocket) {
                         auto now = std::chrono::steady_clock::now();
                         if (now - lastWake >= std::chrono::milliseconds(1500)) {
-                            lastWake = now;
-                            LOGI("Raise-to-wake triggered -> KEY_WAKEUP");
-                            emitWakeupKey(ufd);
+                            const int wakeEnabled = readSettingInt(
+                                "/system/bin/cmd settings get secure wake_gesture_enabled 2>/dev/null", 1);
+                            if (wakeEnabled != 0) {
+                                lastWake = now;
+                                LOGI("Raise-to-wake triggered -> KEY_WAKEUP");
+                                emitWakeupKey(ufd);
+                            } else {
+                                LOGI("Raise-to-wake suppressed (wake_gesture_enabled=0)");
+                            }
                         }
                     }
                     // Re-arm if pickup is a one-shot / special-trigger sensor

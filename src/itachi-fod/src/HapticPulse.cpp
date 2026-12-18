@@ -2,7 +2,8 @@
 #include "FodConfig.h"
 
 #include <android/log.h>
-#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
 #include <string>
 #include <unistd.h>
 
@@ -13,11 +14,13 @@ namespace itachi_fod {
 namespace {
 
 bool writeSysfs(const std::string& path, const char* val) {
-    FILE* f = std::fopen(path.c_str(), "w");
-    if (!f) return false;
-    std::fputs(val, f);
-    std::fclose(f);
-    return true;
+    // Open O_WRONLY without O_CREAT so SELinux never sees sysfs dir add_name / create.
+    int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    size_t len = std::strlen(val);
+    ssize_t wrote = write(fd, val, len);
+    close(fd);
+    return wrote == static_cast<ssize_t>(len);
 }
 
 } // namespace

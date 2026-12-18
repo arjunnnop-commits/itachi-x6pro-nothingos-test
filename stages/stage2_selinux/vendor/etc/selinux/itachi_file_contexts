@@ -4,3 +4,4 @@
 /vendor/lib64/libitachi_face_shim.so   u:object_r:same_process_hal_file:s0
 /vendor/lib64/libitachi_fp_shim.so     u:object_r:same_process_hal_file:s0
 /vendor/etc/richtapresources(/.*)?     u:object_r:vendor_configs_file:s0
+/vendor/etc/vintf/manifest/itachi_hal_manifest\.xml  u:object_r:vendor_configs_file:s0

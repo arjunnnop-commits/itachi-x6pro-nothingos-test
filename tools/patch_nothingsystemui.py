@@ -122,7 +122,7 @@ def is_patched(apk_path: str) -> bool:
         )
 
 
-def patch_apk(in_apk: str, out_apk: str) -> None:
+def patch_apk(in_apk: str, out_apk: str, preserve_sig: bool = False) -> None:
     patched_blobs = {}
     with zipfile.ZipFile(in_apk, "r") as zin:
         for n in zin.namelist():
@@ -181,7 +181,7 @@ def patch_apk(in_apk: str, out_apk: str) -> None:
         with zipfile.ZipFile(out_apk, "w") as zout:
             for item in zin.infolist():
                 fn = item.filename
-                if fn.startswith("META-INF/"):
+                if not preserve_sig and fn.startswith("META-INF/"):
                     up = fn.upper()
                     if fn == "META-INF/MANIFEST.MF" or up.endswith((".SF", ".RSA", ".DSA", ".EC", ".SIG")):
                         continue
@@ -190,12 +190,13 @@ def patch_apk(in_apk: str, out_apk: str) -> None:
                 zi.compress_type = item.compress_type
                 zi.external_attr = item.external_attr
                 zout.writestr(zi, data)
-    print(f"Patched -> {out_apk} ({os.path.getsize(out_apk)} bytes)")
+    print(f"Patched -> {out_apk} ({os.path.getsize(out_apk)} bytes, preserve_sig={preserve_sig})")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Patch NothingSystemUI.apk for AOD-off single-tap FOD icon display")
     ap.add_argument("--check", action="store_true", help="Exit 0 if APK is already patched")
+    ap.add_argument("--preserve-sig", action="store_true", help="Keep META-INF signature files instead of stripping them (pair with zipalign_py.py --preserve-sig-from)")
     ap.add_argument("in_apk")
     ap.add_argument("out_apk", nargs="?")
     args = ap.parse_args()
@@ -203,7 +204,7 @@ def main() -> int:
         return 0 if is_patched(args.in_apk) else 1
     if not args.out_apk:
         ap.error("out_apk is required unless --check is set")
-    patch_apk(args.in_apk, args.out_apk)
+    patch_apk(args.in_apk, args.out_apk, preserve_sig=args.preserve_sig)
     return 0
 
 

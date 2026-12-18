@@ -141,64 +141,119 @@ def _emit_const_string(out: list, reg: int, sidx: int) -> None:
         out.extend([0x001B | (reg << 8), sidx & 0xFFFF, (sidx >> 16) & 0xFFFF])
 
 
-def _emit_scoped_throw_block(
-    max_words: int,
+def _find_sysui_matcher(dex: "DexIndex"):
+    """Return exact String target for com.android.systemui without mutating string_ids.
+    Uses exact 'com.android.systemui' when present (<= 0xFFFF); otherwise selects a
+    'com.android.systemui.*' constant <= 0xFFFF so callers verify pkg.length() == 20 && prefix.startsWith(pkg)."""
+    try:
+        idx = dex.str_idx("com.android.systemui")
+        if idx <= 0xFFFF:
+            return ("equals", idx)
+    except KeyError:
+        pass
+    d = dex.d
+    str_off = dex.str_off
+    for i in range(min(dex.str_sz, 0x10000)):
+        off = struct.unpack_from("<I", d, str_off + i * 4)[0]
+        _, p = read_uleb128(d, off)
+        if d[p : p + 21] == b"com.android.systemui.":
+            return ("prefix20", i)
+    raise KeyError("Neither 'com.android.systemui' nor a 'com.android.systemui.*' <=16-bit string found in DEX")
+
+
+def _emit_split_verify_blocks(
+    b1_max: int,
+    b3_max: int,
+    b1_base_pc: int,
+    b3_base_pc: int,
     s_settings: int,
-    s_ui: int,
+    sysui_mode: str,
+    s_sysui_ref: int,
     m_equals: int,
-    m_ends: int,
+    m_length: int,
+    m_starts: int,
     t_pme: int,
     m_pme_init: int,
-    s_err: int,
-    err_code: int,
-    pme_reg: int,
-    code_reg: int,
-    msg_reg: int,
-    goto_throw_pc: int | None = None,
-    block_base_pc: int = 0,
-) -> bytes:
-    """Emit:
-    if ("com.android.settings".equals(v0) || v0.endsWith("ui")) return false;
-    throw new PackageManagerException(err_code, err_str);
-    """
-    out = []
-    # 1. "com.android.settings".equals(v0) -> return_false
-    _emit_const_string(out, msg_reg, s_settings)
-    out.extend([0x206E, m_equals, (msg_reg & 0xF) | (0 << 4)])
-    out.append(0x000A | (msg_reg << 8))
-    if_settings_pc = len(out)
-    out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
+    s_exist_err: int,
+    s_shared_err: int,
+):
+    """Emit split verified exact-match allowlist blocks for PackageManagerServiceUtils.verifySignatures.
+    Only exact 'com.android.settings' and 'com.android.systemui' bypass mismatch throws; all others
+    throw PackageManagerException with original error (-7 in b1, -8 in b3)."""
+    b1: list[int] = []
+    b3: list[int] = []
 
-    # 2. v0.endsWith("ui") -> return_false (for com.android.systemui)
-    # invoke-virtual {v0, msg_reg}: low nibble = this (v0), high nibble = arg (msg_reg)
-    _emit_const_string(out, msg_reg, s_ui)
-    out.extend([0x206E, m_ends, 0 | ((msg_reg & 0xF) << 4)])
-    out.append(0x000A | (msg_reg << 8))
-    if_ui_pc = len(out)
-    out.extend([0x0039 | (msg_reg << 8), 0])  # if-nez -> return_false
+    # --- Block B1 header: v3 = s_exist_err, v4 = -7 ---
+    _emit_const_string(b1, 3, s_exist_err)
+    b1.append(0x0012 | (4 << 8) | ((-7 & 0xF) << 12))  # const/4 v4, -7
+    shared_entry_pc = b1_base_pc + len(b1)
 
-    # 3. Throw PackageManagerException
-    if goto_throw_pc is not None and (len(out) + 11 > max_words):
-        rel = goto_throw_pc - (block_base_pc + len(out))
-        out.extend([0x0029, rel & 0xFFFF])
+    # Shared check entry: "com.android.settings".equals(v0) -> return false
+    _emit_const_string(b1, 5, s_settings)
+    b1.extend([0x206E, m_equals, (5 & 0xF) | (0 << 4)])
+    b1.append(0x050A)                                  # move-result v5
+    if_set_pc = len(b1)
+    b1.extend([0x0539, 0])                             # if-nez v5, :b1_ret_false
+
+    # Check v0.length() == 20 before prefix match so "com.android.systemui.*" cannot pass
+    if sysui_mode != "equals":
+        b1.extend([0x106E, m_length, 0x0000])          # invoke-virtual {v0}, String.length()
+        b1.append(0x050A)                              # move-result v5
+        b1.extend([0x0213, 20])                        # const/16 v2, 20
+        if_len_ne_pc = len(b1)
+        b1.extend([0x2533, 0])                         # if-ne v5, v2, :b1_do_throw
     else:
-        out.extend([0x0022 | (pme_reg << 8), t_pme])
-        _emit_const_string(out, msg_reg, s_err)
-        assert -8 <= err_code <= 7
-        out.append(0x0012 | (code_reg << 8) | ((err_code & 0xF) << 12))
-        out.extend([0x3070, m_pme_init, (pme_reg & 0xF) | ((code_reg & 0xF) << 4) | ((msg_reg & 0xF) << 8)])
-        out.append(0x0027 | (pme_reg << 8))
+        if_len_ne_pc = None
 
-    ret_pc = len(out)
-    out[if_settings_pc + 1] = (ret_pc - if_settings_pc) & 0xFFFF
-    out[if_ui_pc + 1] = (ret_pc - if_ui_pc) & 0xFFFF
-    out.append(0x0012 | (1 << 8))  # const/4 v1, 0
-    out.append(0x000F | (1 << 8))  # return v1 (false)
+    b1_goto_sysui_pc = len(b1)
+    b1.extend([0x0029, 0])                             # goto/16 :b3_check_sysui
 
-    assert len(out) <= max_words, f"Scoped throw block overflow: {len(out)} > {max_words}"
-    while len(out) < max_words:
-        out.append(0x0000)
-    return struct.pack(f"<{len(out)}H", *out)
+    b1_do_throw_idx = len(b1)
+    if if_len_ne_pc is not None:
+        b1[if_len_ne_pc + 1] = (b1_do_throw_idx - if_len_ne_pc) & 0xFFFF
+    b1_goto_throw_pc = len(b1)
+    b1.extend([0x0029, 0])                             # goto/16 :b3_do_throw
+
+    b1_ret_idx = len(b1)
+    b1[if_set_pc + 1] = (b1_ret_idx - if_set_pc) & 0xFFFF
+    b1.extend([0x0112, 0x010F])                        # const/4 v1, 0 ; return v1
+
+    # --- Block B3 header: v3 = s_shared_err, v4 = -8 -> goto shared_entry ---
+    _emit_const_string(b3, 3, s_shared_err)
+    b3.append(0x0012 | (4 << 8) | ((-8 & 0xF) << 12))  # const/4 v4, -8
+    b3_goto_shared_pc = len(b3)
+    b3.extend([0x0029, (shared_entry_pc - (b3_base_pc + b3_goto_shared_pc)) & 0xFFFF])
+
+    b3_sysui_idx = len(b3)
+    _emit_const_string(b3, 5, s_sysui_ref)
+    if sysui_mode == "equals":
+        b3.extend([0x206E, m_equals, (5 & 0xF) | (0 << 4)])
+    else:
+        b3.extend([0x206E, m_starts, (5 & 0xF) | (0 << 4)])
+    b3.append(0x050A)                                  # move-result v5
+    b3_if_sysui_pc = len(b3)
+    b3.extend([0x0539, 0])                             # if-nez v5, :b3_ret_false
+
+    b3_do_throw_idx = len(b3)
+    b3.extend([0x0522, t_pme])                         # new-instance v5, PackageManagerException
+    b3.extend([0x3070, m_pme_init, 0x0345])            # invoke-direct {v5, v4, v3}, <init>(I, String)
+    b3.append(0x0527)                                  # throw v5
+
+    b3_ret_idx = len(b3)
+    b3[b3_if_sysui_pc + 1] = (b3_ret_idx - b3_if_sysui_pc) & 0xFFFF
+    b3.extend([0x0112, 0x010F])                        # const/4 v1, 0 ; return v1
+
+    # Patch cross-block goto/16 offsets
+    b1[b1_goto_sysui_pc + 1] = ((b3_base_pc + b3_sysui_idx) - (b1_base_pc + b1_goto_sysui_pc)) & 0xFFFF
+    b1[b1_goto_throw_pc + 1] = ((b3_base_pc + b3_do_throw_idx) - (b1_base_pc + b1_goto_throw_pc)) & 0xFFFF
+
+    assert len(b1) <= b1_max, f"verifySignatures B1 overflow: {len(b1)} > {b1_max}"
+    assert len(b3) <= b3_max, f"verifySignatures B3 overflow: {len(b3)} > {b3_max}"
+    while len(b1) < b1_max:
+        b1.append(0x0000)
+    while len(b3) < b3_max:
+        b3.append(0x0000)
+    return struct.pack(f"<{len(b1)}H", *b1), struct.pack(f"<{len(b3)}H", *b3)
 
 
 def _locate_verify_signatures(jar_path: str):
@@ -378,11 +433,20 @@ def _is_apply_policy_patched(dex_bytes: bytes) -> bool:
     m_set_sig = dex.method_idx(
         "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;", "setSigningDetails", "LL"
     )
-    return any(op == 0x72 and words[pc + 1] == m_set_sig for pc, op in _walk_insns(words, sz))
+    insns = list(_walk_insns(words, sz))
+    if not any(op == 0x72 and words[pc + 1] == m_set_sig for pc, op in insns):
+        return False
+    try:
+        m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+        if any(op == 0x6E and words[pc + 1] == m_ends for pc, op in insns):
+            return False
+    except KeyError:
+        pass
+    return True
 
 
 def _patch_apply_policy_dex(dex_bytes: bytearray) -> bool:
-    """Patch ScanPackageUtils.applyPolicy in-place so system apps com.android.systemui
+    """Patch ScanPackageUtils.applyPolicy in-place so ONLY com.android.systemui
     and com.android.settings receive platformPackage.getSigningDetails() and
     setSignedWithPlatformKey(true) at boot scan time — zero SystemUI crashes and zero
     post-boot bind-mount / black blink."""
@@ -414,44 +478,45 @@ def _patch_apply_policy_dex(dex_bytes: bytearray) -> bool:
         m_equals = dex.method_idx("Ljava/lang/String;", "equals", "ZL")
     except KeyError:
         m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
-    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+    m_length = dex.method_idx("Ljava/lang/String;", "length", "I")
+    m_starts = dex.method_idx("Ljava/lang/String;", "startsWith", "ZL")
     s_android = dex.str_idx("android")
     s_settings = dex.str_idx("com.android.settings")
-    s_ui = dex.str_idx("ui")
+    sysui_mode, s_sysui_ref = _find_sysui_matcher(dex)
 
     # Locate block [start_pc .. set_plat_pc): from `const/high16 v4, 0x0400` before setApex
-    # through `invoke-interface {v5, v2}, setSignedWithPlatformKey`
+    # (or if previously compacted, setApex is at offset 0 of our patched block!)
     set_apex_pc = next(pc for pc, op in insns if op == 0x72 and words[pc + 1] == m_set_apex)
     set_plat_pc = next(pc for pc, op in insns if op == 0x72 and words[pc + 1] == m_set_plat)
-    start_pc = set_apex_pc - 8
-    assert words[start_pc] == 0x0415 and words[start_pc + 1] == 0x0400, (
-        f"Unexpected start before setApex @ 0x{start_pc:x}: {words[start_pc]:04x} {words[start_pc+1]:04x}"
-    )
+    if set_apex_pc >= 8 and words[set_apex_pc - 8] == 0x0415 and words[set_apex_pc - 7] == 0x0400:
+        start_pc = set_apex_pc - 8
+    elif set_apex_pc >= 6 and words[set_apex_pc - 6] == 0x0415 and words[set_apex_pc - 5] == 0x0400:
+        start_pc = set_apex_pc - 6
+    else:
+        raise AssertionError(
+            f"Unexpected start before setApex @ 0x{set_apex_pc:x}"
+        )
 
     out = []
 
-    def emit_flag_setter(high16_val: int | None, method_idx: int, use_v1: bool = False):
-        if use_v1:
-            # setPrivileged uses v1 already holding (v6 & 0x20000) from 0x03b..0x03e? No, 0x050 is `and-int/2addr v1, v6`
-            out.append(0x61B5)            # and-int/2addr v1, v6
-            out.extend([0x0138, 0x0003])  # if-eqz v1, +3 (skip move v1, v2)
-            out.append(0x2101)            # move v1, v2 (1)
-            out.extend([0x2072, method_idx, 0x0015])  # invoke-interface {v5, v1}, method
-        else:
-            out.extend([0x0415, high16_val])          # const/high16 v4, high16_val
-            out.append(0x64B5)                        # and-int/2addr v4, v6
-            out.extend([0x0438, 0x0003])              # if-eqz v4, +3 (skip move v4, v2)
-            out.append(0x2401)                        # move v4, v2 (1)
-            out.extend([0x2072, method_idx, 0x0045])  # invoke-interface {v5, v4}, method
+    # Branchless bitshift setters for the 7 partition flags (49 words total vs 75 stock):
+    # v6 holds parseFlags; bit 26=apex, bit 17=privileged (already masked in v1),
+    # bits 18..22 = oem, vendor, product, system_ext, odm.
+    out.extend([0x04E2, (26 << 8) | 6])          # ushr-int/lit8 v4, v6, 26
+    out.extend([0x04DD, (1 << 8) | 4])           # and-int/lit8  v4, v4, 1
+    out.extend([0x2072, m_set_apex, 0x0045])     # invoke-interface {v5, v4}, setApex
 
-    # Compact the 7 identical partition flag setters (identical semantics, saves 17 words)
-    emit_flag_setter(0x0400, m_set_apex)
-    emit_flag_setter(None, m_set_priv, use_v1=True)
-    emit_flag_setter(0x0004, m_set_oem)
-    emit_flag_setter(0x0008, m_set_ven)
-    emit_flag_setter(0x0010, m_set_prod)
-    emit_flag_setter(0x0020, m_set_sext)
-    emit_flag_setter(0x0040, m_set_odm)
+    out.append(0x61B5)                           # and-int/2addr v1, v6
+    out.extend([0x0138, 0x0003])                 # if-eqz v1, +3
+    out.append(0x2101)                           # move v1, v2 (1)
+    out.extend([0x2072, m_set_priv, 0x0015])     # invoke-interface {v5, v1}, setPrivileged
+
+    out.extend([0x03E2, (18 << 8) | 6])          # ushr-int/lit8 v3, v6, 18 -> bit 0 = oem
+    for idx_m, m_flag in enumerate((m_set_oem, m_set_ven, m_set_prod, m_set_sext, m_set_odm)):
+        out.extend([0x04DD, (1 << 8) | 3])       # and-int/lit8  v4, v3, 1
+        out.extend([0x2072, m_flag, 0x0045])     # invoke-interface {v5, v4}, setX
+        if idx_m < 4:
+            out.extend([0x03E2, (1 << 8) | 3])   # ushr-int/lit8 v3, v3, 1
 
     # Now compute signedWithPlatformKey (in v2) and upgrade signingDetails for SystemUI & Settings:
     #   v1 = v5.getPackageName()
@@ -482,20 +547,33 @@ def _patch_apply_policy_dex(dex_bytes: bytearray) -> bool:
     if_not_sys = len(out)
     out.extend([0x0038, 0])                   # if-eqz v0, :do_cmp (non-system apps)
 
-    _emit_const_string(out, 2, s_ui)          # const-string/jumbo v2, "ui"
-    out.extend([0x206E, m_ends, 0x0021])      # invoke-virtual {v1, v2}, String.endsWith
-    out.append(0x020A)                        # move-result v2
-    if_ui_match = len(out)
-    out.extend([0x0239, 0])                   # if-nez v2, :grant_plat
-
     _emit_const_string(out, 2, s_settings)    # const-string v2, "com.android.settings"
     out.extend([0x206E, m_equals, 0x0012])    # invoke-virtual {v2, v1}, equals
     out.append(0x020A)                        # move-result v2
-    if_set_miss = len(out)
-    out.extend([0x0238, 0])                   # if-eqz v2, :do_cmp
+    if_set_match = len(out)
+    out.extend([0x0239, 0])                   # if-nez v2, :grant_plat
+
+    if sysui_mode == "equals":
+        _emit_const_string(out, 2, s_sysui_ref)
+        out.extend([0x206E, m_equals, 0x0012])
+        out.append(0x020A)
+        if_len_miss = None
+        if_sysui_miss = len(out)
+        out.extend([0x0238, 0])               # if-eqz v2, :do_cmp
+    else:
+        out.extend([0x106E, m_length, 0x0001])  # invoke-virtual {v1}, String.length()
+        out.append(0x020A)                      # move-result v2
+        out.extend([0x0313, 20])                # const/16 v3, 20
+        if_len_miss = len(out)
+        out.extend([0x3233, 0])                 # if-ne v2, v3, :do_cmp
+        _emit_const_string(out, 2, s_sysui_ref)
+        out.extend([0x206E, m_starts, 0x0012])  # invoke-virtual {v2, v1}, startsWith
+        out.append(0x020A)
+        if_sysui_miss = len(out)
+        out.extend([0x0238, 0])                 # if-eqz v2, :do_cmp
 
     grant_plat_idx = len(out)
-    out[if_ui_match + 1] = (grant_plat_idx - if_ui_match) & 0xFFFF
+    out[if_set_match + 1] = (grant_plat_idx - if_set_match) & 0xFFFF
     out.extend([0x2072, m_set_sig, 0x0045])   # invoke-interface {v5, v4}, ParsedPackage.setSigningDetails
     out.append(0x1212)                        # const/4 v2, 1
     goto_set_2 = len(out)
@@ -503,7 +581,9 @@ def _patch_apply_policy_dex(dex_bytes: bytearray) -> bool:
 
     do_cmp_idx = len(out)
     out[if_not_sys + 1] = (do_cmp_idx - if_not_sys) & 0xFFFF
-    out[if_set_miss + 1] = (do_cmp_idx - if_set_miss) & 0xFFFF
+    if if_len_miss is not None:
+        out[if_len_miss + 1] = (do_cmp_idx - if_len_miss) & 0xFFFF
+    out[if_sysui_miss + 1] = (do_cmp_idx - if_sysui_miss) & 0xFFFF
     out.extend([0x1072, m_pkg_sig, 0x0005])   # invoke-interface {v5}, getSigningDetails
     out.append(0x010C)                        # move-result-object v1
     out.extend([0x2071, m_cmp_sig, 0x0014])   # invoke-static {v4, v1}, compareSignatures
@@ -538,18 +618,27 @@ def is_patched(jar_path: str) -> bool:
     dex = DexIndex(bytes(dex_bytes))
     coff, _, _, _, _, sz = dex.find_method_code("Lcom/android/server/pm/PackageManagerServiceUtils;", "verifySignatures")
     words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
+    insns = list(_walk_insns(words, sz))
     s_settings = dex.str_idx("com.android.settings")
-    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
-    hits = sum(
-        1 for pc, op in _walk_insns(words, sz)
-        if (op == 0x1A and words[pc + 1] == s_settings)
+    _, s_sysui_ref = _find_sysui_matcher(dex)
+    # Require com.android.settings + exact sysui ref AND NO endsWith("ui") anywhere in verifySignatures
+    try:
+        m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+        if any(op == 0x6E and words[pc + 1] == m_ends for pc, op in insns):
+            return False
+    except KeyError:
+        pass
+    has_settings = any(
+        (op == 0x1A and words[pc + 1] == s_settings)
         or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
+        for pc, op in insns
     )
-    ends_ok = sum(
-        1 for pc, op in _walk_insns(words, sz)
-        if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) == 0 and ((words[pc + 2] >> 4) & 0xF) != 0
+    has_sysui = any(
+        (op == 0x1A and words[pc + 1] == s_sysui_ref)
+        or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_sysui_ref)
+        for pc, op in insns
     )
-    if not (hits >= 2 and ends_ok >= 2):
+    if not (has_settings and has_sysui):
         return False
     if not _is_apply_policy_patched(bytes(dex_bytes)):
         return False
@@ -568,70 +657,89 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
     words = struct.unpack_from(f"<{sz}H", dex_bytes, coff + 16)
 
     s_settings = dex.str_idx("com.android.settings")
-    s_ui = dex.str_idx("ui")
+    sysui_mode, s_sysui_ref = _find_sysui_matcher(dex)
     try:
         m_equals = dex.method_idx("Ljava/lang/String;", "equals", "ZL")
     except KeyError:
         m_equals = dex.method_idx("Ljava/lang/Object;", "equals", "ZL")
-    m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+    m_length = dex.method_idx("Ljava/lang/String;", "length", "I")
+    m_starts = dex.method_idx("Ljava/lang/String;", "startsWith", "ZL")
 
-    # Check if verifySignatures is already patched (or needs endsWith register order upgrade)
     insns_pre = list(_walk_insns(words, sz))
-    vs_hits = sum(
-        1 for pc, op in insns_pre
-        if (op == 0x1A and words[pc + 1] == s_settings)
+    vs_has_settings = any(
+        (op == 0x1A and words[pc + 1] == s_settings)
         or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
+        for pc, op in insns_pre
     )
-    swapped = [
-        pc for pc, op in insns_pre
-        if op == 0x6E and words[pc + 1] == m_ends and (words[pc + 2] & 0xF) != 0 and ((words[pc + 2] >> 4) & 0xF) == 0
-    ]
+    vs_has_sysui = any(
+        (op == 0x1A and words[pc + 1] == s_sysui_ref)
+        or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_sysui_ref)
+        for pc, op in insns_pre
+    )
+    try:
+        m_ends = dex.method_idx("Ljava/lang/String;", "endsWith", "ZL")
+        vs_has_legacy_ends = any(op == 0x6E and words[pc + 1] == m_ends for pc, op in insns_pre)
+    except KeyError:
+        vs_has_legacy_ends = False
+
     modified = {}
-    if swapped:
-        for pc in swapped:
-            reg = words[pc + 2] & 0xF
-            struct.pack_into("<H", dex_bytes, coff + 16 + (pc + 2) * 2, (reg << 4))
-        fix_dex_checksum(dex_bytes)
-        modified[dex_name] = bytes(dex_bytes)
-        print(f"Upgraded {dex_name} verifySignatures endsWith register order at {len(swapped)} site(s)")
-    elif vs_hits < 2:
+    if vs_has_legacy_ends or not (vs_has_settings and vs_has_sysui):
         t_pme = dex.type_idx("Lcom/android/server/pm/PackageManagerException;")
         m_pme_init = dex.method_idx("Lcom/android/server/pm/PackageManagerException;", "<init>", "VIL")
-        t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
         s_exist_err = dex.str_idx(" signatures do not match newer version; ignoring!")
         s_shared_err = dex.str_idx(" has no signatures that match those in shared user ")
 
-        throw_pcs = [pc for pc, op in insns_pre if op == 0x27]
-        assert len(throw_pcs) == 3, f"Expected 3 throw instructions in verifySignatures, found {len(throw_pcs)}: {throw_pcs}"
-        t1_end = throw_pcs[0] + 1
-        t3_end = throw_pcs[2] + 1
+        if vs_has_legacy_ends:
+            set_pcs = [
+                pc for pc, op in insns_pre
+                if (op == 0x1A and words[pc + 1] == s_settings)
+                or (op == 0x1B and (words[pc + 1] | (words[pc + 2] << 16)) == s_settings)
+            ]
+            assert len(set_pcs) == 2, f"Expected 2 patched blocks in legacy verifySignatures, got {set_pcs}"
+            b1_start, b3_start = set_pcs[0], set_pcs[1]
+            ret_pcs = [
+                pc + 1 for pc, op in insns_pre
+                if op == 0x0F and words[pc] == 0x010F and pc < sz - 1
+            ]
+            t1_end = next(r for r in ret_pcs if r > b1_start)
+            t3_end = next(r for r in ret_pcs if r > b3_start)
+        else:
+            t_sb = dex.type_idx("Ljava/lang/StringBuilder;")
+            throw_pcs = [pc for pc, op in insns_pre if op == 0x27]
+            assert len(throw_pcs) == 3, f"Expected 3 throw instructions in verifySignatures, found {len(throw_pcs)}: {throw_pcs}"
+            t1_end = throw_pcs[0] + 1
+            t3_end = throw_pcs[2] + 1
 
-        def find_sb_block_start(throw_pc: int) -> int:
-            prev_pcs = [pc for pc, _ in insns_pre if throw_pc - 48 <= pc < throw_pc]
-            for j in reversed(prev_pcs):
-                if (words[j] & 0xFF) == 0x22 and words[j + 1] == t_sb:
-                    idx = prev_pcs.index(j)
-                    if idx > 0 and (words[prev_pcs[idx - 1]] & 0xFF) == 0x22 and words[prev_pcs[idx - 1] + 1] == t_pme:
-                        return prev_pcs[idx - 1]
-                    return j
-            raise RuntimeError(f"Could not locate StringBuilder block before throw @ 0x{throw_pc:x}")
+            def find_sb_block_start(throw_pc: int) -> int:
+                prev_pcs = [pc for pc, _ in insns_pre if throw_pc - 48 <= pc < throw_pc]
+                for j in reversed(prev_pcs):
+                    if (words[j] & 0xFF) == 0x22 and words[j + 1] == t_sb:
+                        idx = prev_pcs.index(j)
+                        if idx > 0 and (words[prev_pcs[idx - 1]] & 0xFF) == 0x22 and words[prev_pcs[idx - 1] + 1] == t_pme:
+                            return prev_pcs[idx - 1]
+                        return j
+                raise RuntimeError(f"Could not locate StringBuilder block before throw @ 0x{throw_pc:x}")
 
-        b1_start = find_sb_block_start(throw_pcs[0])
-        b3_start = find_sb_block_start(throw_pcs[2])
+            b1_start = find_sb_block_start(throw_pcs[0])
+            b3_start = find_sb_block_start(throw_pcs[2])
 
         assert (words[0] & 0xFF) == 0x6E and words[3] == 0x000C, "Expected pkgSetting.getPackageName() -> v0 at entry"
 
-        b1_blob = _emit_scoped_throw_block(
+        b1_blob, b3_blob = _emit_split_verify_blocks(
             t1_end - b1_start,
-            s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_exist_err, -7,
-            pme_reg=3, code_reg=5, msg_reg=4,
-            goto_throw_pc=throw_pcs[1], block_base_pc=b1_start,
-        )
-        b3_blob = _emit_scoped_throw_block(
             t3_end - b3_start,
-            s_settings, s_ui, m_equals, m_ends, t_pme, m_pme_init, s_shared_err, -8,
-            pme_reg=5, code_reg=4, msg_reg=3,
-            goto_throw_pc=throw_pcs[1], block_base_pc=b3_start,
+            b1_start,
+            b3_start,
+            s_settings,
+            sysui_mode,
+            s_sysui_ref,
+            m_equals,
+            m_length,
+            m_starts,
+            t_pme,
+            m_pme_init,
+            s_exist_err,
+            s_shared_err,
         )
 
         dex_bytes[coff + 16 + b1_start * 2 : coff + 16 + t1_end * 2] = b1_blob
@@ -640,7 +748,7 @@ def patch_services_jar(in_jar: str, out_jar: str) -> None:
         modified[dex_name] = bytes(dex_bytes)
         print(
             f"Patched {dex_name} verifySignatures: existing@[0x{b1_start:x}..0x{t1_end:x}), "
-            f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) scoped to com.android.settings & com.android.systemui"
+            f"sharedUser@[0x{b3_start:x}..0x{t3_end:x}) exact match com.android.settings & com.android.systemui"
         )
 
     # Also patch ScanPackageUtils.applyPolicy in the same DEX (usually classes3.dex)

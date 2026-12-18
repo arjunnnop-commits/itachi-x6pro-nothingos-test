@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            apksigner openjdk-17-jre-headless python3 secilc shellcheck
+
+      - name: Verify sync, lint & mock ROM tests
+        run: |
+          python3 -m py_compile tools/*.py
+          python3 tools/check_sync.py
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          ITACHI_VERSION="$TAG_VER" bash tools/build_single_script.sh itachi_nos_apply.sh
+          bash -n itachi_nos_apply.sh
+          sha256sum -c itachi_nos_apply.sh.sha256
+          ITACHI_NO_SU=1 bash tools/test_apply_mock.sh "$PWD" "$PWD/itachi_nos_apply.sh"
+
+      - name: Generate release notes
+        run: |
+          sed 's/^          //' > /tmp/release_notes.md <<'EOF'
+          ## itachi-x6pro-nothingos — Single-File ROM Baker
+
+          Credits: `@yooitachiijod` | License: `Apache-2.0`
+
+          ### Install
+          Download `itachi_nos_apply.sh` and `itachi_nos_apply.sh.sha256`, verify checksum, then run:
+          ```bash
+          sha256sum -c itachi_nos_apply.sh.sha256
+          bash itachi_nos_apply.sh --check
+          bash itachi_nos_apply.sh --backup
+          ```
+          Full guide (Hinglish + English): see `docs/APPLY_GUIDE.md`.
+
+          ### What Changed
+          - Single-file Termux/Linux installer `itachi_nos_apply.sh` with embedded payload SHA-256 verification, auto package setup, `su` elevation, `--backup`/`--restore`, and post-apply verification.
+          - `NothingSystemUI.apk` AOD-off 10s FOD patch now applies automatically without re-signing (preserves original `META-INF/` + `APK Sig Block 42`).
+          - Security fix in `tools/patch_services_sig.py`: replaced `endsWith("ui")` with exact `com.android.systemui` + `com.android.settings` match in `verifySignatures` and `ScanPackageUtils.applyPolicy`.
+          - Added `ro.product.brand_device_name=POCO X6 Pro 5G` and `ro.vendor.brand_device_name=POCO X6 Pro 5G`.
+          - Added `pm.dexopt.first-boot=speed`, `pm.dexopt.boot-after-ota=speed`, `pm.dexopt.install=speed-profile`.
+          - Fixed `upsert_props` fixed-string matching, configurable keystore password env/flags, `--check` tool verification, and `stages/` vs `rom/` drift check.
+          - Removed dead TweetNaCl/`itachi.lic` code in `AuthorGate` (honest attribution property check).
+          - Added `itachi-sensors` `wake_gesture_enabled` Settings toggle sync, `HapticPulse` `O_WRONLY` sysfs fix, and DSU-observed SELinux rules in `itachi.cil`.
+
+          ### Experimental / Needs Device Test (UNVERIFIED on Clean DSU Install)
+          - About Phone `device_name` after clean DSU install
+          - First-boot black-screen timing with `pm.dexopt.first-boot=speed`
+          - Raise-to-Wake live trigger & `wake_gesture_enabled` OFF toggle behavior
+          - Enforcing SELinux runtime zero-denials with updated `itachi.cil` + `HapticPulse`
+          - Rebuilt `services.jar` exact-match runtime behavior on clean DSU boot
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: /tmp/release_notes.md
+          files: |
+            itachi_nos_apply.sh
+            itachi_nos_apply.sh.sha256

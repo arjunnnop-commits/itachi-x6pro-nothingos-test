@@ -4,15 +4,44 @@ zipalign_py.py — Pure-Python zipalign fallback (-p 4, 16KB page align for .so)
 for environments like Termux when Android build-tools zipalign is absent.
 
 Usage:
-  python3 tools/zipalign_py.py <in.apk> <out_aligned.apk> [page_align=4096]
+  python3 tools/zipalign_py.py <in.apk> <out_aligned.apk> [page_align=16384] [--preserve-sig-from <orig.apk>]
 """
+import argparse
 import os
 import struct
 import sys
 import zipfile
 
 
-def align_apk(src_apk: str, out_apk: str, page_align: int = 16384) -> None:
+def extract_apk_sig_block(apk_path: str) -> bytes:
+    """Extract raw APK Signing Block (v2/v3) from immediately before Central Directory, if present."""
+    with open(apk_path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        fsize = f.tell()
+        tail_off = max(0, fsize - 65557)
+        f.seek(tail_off)
+        tail = f.read()
+        eocd_idx = tail.rfind(b"PK\x05\x06")
+        if eocd_idx < 0:
+            return b""
+        cd_off = struct.unpack_from("<I", tail, eocd_idx + 16)[0]
+        if cd_off < 32:
+            return b""
+        f.seek(cd_off - 24)
+        blk_sz_tail, magic = struct.unpack("<Q16s", f.read(24))
+        if magic != b"APK Sig Block 42" or blk_sz_tail < 24 or blk_sz_tail + 8 > cd_off:
+            return b""
+        blk_start = cd_off - 8 - blk_sz_tail
+        f.seek(blk_start)
+        blk_sz_head = struct.unpack("<Q", f.read(8))[0]
+        if blk_sz_head != blk_sz_tail:
+            return b""
+        f.seek(blk_start)
+        return f.read(8 + blk_sz_tail)
+
+
+def align_apk(src_apk: str, out_apk: str, page_align: int = 16384, preserve_sig_from: str = "") -> None:
+    sig_block = extract_apk_sig_block(preserve_sig_from) if preserve_sig_from else b""
     cd_records = []
     with zipfile.ZipFile(src_apk, "r") as zin, open(src_apk, "rb") as fsrc, open(out_apk, "wb") as fout:
         for info in zin.infolist():
@@ -82,6 +111,14 @@ def align_apk(src_apk: str, out_apk: str, page_align: int = 16384) -> None:
             ) + fname_bytes
             cd_records.append(cd_rec)
 
+        if sig_block:
+            # Pad to 4KB boundary before APK Signing Block 42 so CD stays 4KB-aligned
+            cur = fout.tell()
+            rem = cur % 4096
+            if rem != 0:
+                fout.write(b"\x00" * (4096 - rem))
+            fout.write(sig_block)
+
         cd_offset = fout.tell()
         cd_blob = b"".join(cd_records)
         fout.write(cd_blob)
@@ -99,12 +136,15 @@ def align_apk(src_apk: str, out_apk: str, page_align: int = 16384) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) < 3 or len(sys.argv) > 4:
-        print(f"Usage: {sys.argv[0]} <in.apk> <out_aligned.apk> [page_align]")
-        return 1
-    page_align = int(sys.argv[3]) if len(sys.argv) == 4 else 16384
-    align_apk(sys.argv[1], sys.argv[2], page_align)
-    print(f"Aligned -> {sys.argv[2]} (page_align={page_align})")
+    ap = argparse.ArgumentParser(description="Pure-Python zipalign with optional APK Sig Block preservation")
+    ap.add_argument("in_apk")
+    ap.add_argument("out_apk")
+    ap.add_argument("page_align", nargs="?", type=int, default=16384)
+    ap.add_argument("--preserve-sig-from", default="", help="Copy APK Signing Block 42 from this APK without re-signing")
+    args = ap.parse_args()
+    align_apk(args.in_apk, args.out_apk, args.page_align, preserve_sig_from=args.preserve_sig_from)
+    sig_note = f", preserved_sig=yes" if args.preserve_sig_from else ""
+    print(f"Aligned -> {args.out_apk} (page_align={args.page_align}{sig_note})")
     return 0
 
 

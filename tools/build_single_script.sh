@@ -25,14 +25,22 @@ for req in "${STAGE_LIST[@]}"; do
 done
 
 TAR_FILE="$TMP/payload.tar.gz"
+mkdir -p "$TMP/pkg"
 (
     cd "$ROOT"
-    tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-        --exclude='*_rro_src' \
+    tar --exclude='*_rro_src' \
+        --exclude='rro_src' \
         --exclude='*/__pycache__' \
         --exclude='*.pyc' \
-        -cf - \
-        "${STAGE_LIST[@]}" | gzip -n > "$TAR_FILE"
+        -cf - "${STAGE_LIST[@]}" | tar -C "$TMP/pkg" -xf -
+)
+find "$TMP/pkg" -type d -exec chmod 0755 {} +
+find "$TMP/pkg" -type f -exec chmod 0644 {} +
+find "$TMP/pkg" -type f \( -name '*.sh' -o -path '*/bin/*' \) -exec chmod 0755 {} +
+(
+    cd "$TMP/pkg"
+    tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+        -cf - "${STAGE_LIST[@]}" | gzip -n > "$TAR_FILE"
 )
 
 PAYLOAD_SHA="$(sha256sum "$TAR_FILE" | awk '{print $1}')"
